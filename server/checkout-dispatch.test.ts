@@ -363,4 +363,35 @@ describe("dispatch, confirmateurs isolation, roulette NRP 3, archives & live vis
     expect(analytics.liveNow?.byProduct["p-007"]).toBe(1);
     expect(analytics.liveNow?.byProduct["p-005"]).toBe(1);
   });
+
+  it("hides catalog products with 0 views on the selected date filter", async () => {
+    const { buildVisitDashboardSummary, getAlgiersDateKey } = await import("../shared/siteVisits");
+    const todayIso = new Date();
+    const todayKey = getAlgiersDateKey(todayIso);
+
+    await recordSiteVisit({
+      productId: "p-007",
+      productName: "Abaya Royal Emerald",
+      path: "/abaya",
+      visitorId: "filter-v-1",
+      userAgent: "Mozilla/5.0",
+      at: todayIso,
+    });
+
+    const analytics = await getSiteVisitAnalytics();
+    const summary = buildVisitDashboardSummary({
+      data: { ...analytics, todayDateKey: todayKey },
+      orders: [],
+      catalog: [
+        { id: "p-007", slug: "abaya-royal-emerald", name: "Abaya Royal Emerald" },
+        { id: "p-999", slug: "produit-zero-vue", name: "Produit Sans Vue" },
+      ],
+      dateFilter: "today",
+      selectedProductKey: "all",
+      compareMode: "none",
+      compareProductKey: "",
+    });
+
+    expect(summary.productRows.map(r => r.productKey)).toEqual(["p-007"]);
+  });
 });

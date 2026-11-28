@@ -469,7 +469,7 @@ export function buildVisitDashboardSummary(params: {
         sharePct: totalAcrossProducts > 0 ? Math.round((item.views / totalAcrossProducts) * 1000) / 10 : 0,
       };
     })
-    .filter(r => r.views > 0 || r.orders > 0 || !r.productKey.startsWith("__"))
+    .filter(r => r.views > 0)
     .sort((a, b) => b.views - a.views || b.orders - a.orders);
 
   // Source breakdown

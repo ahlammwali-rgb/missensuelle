@@ -13155,6 +13155,340 @@ html.dark .fin-callback-box {
   color: #8b5cf6;
 }
 
+/* ==========================================================================
+   UPGRADED 3D HERO & DESIGN: ARCHIVES, ROULETTE & DISPATCH AUTO/MANUEL
+   ========================================================================== */
+.gcome-arch-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  padding: 20px;
+  background: linear-gradient(135deg, #312e81 0%, #6d28d9 48%, #be185d 100%);
+  color: #fff;
+  box-shadow: 0 18px 40px -14px rgba(109, 40, 217, 0.45);
+}
+
+.gcome-arch-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 85% 15%, rgba(255, 255, 255, 0.22), transparent 46%),
+    radial-gradient(circle at 10% 90%, rgba(236, 72, 153, 0.28), transparent 45%);
+  pointer-events: none;
+}
+
+.gcome-arch-hero-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.gcome-arch-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gcome-arch-title {
+  margin: 8px 0 4px;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.18;
+  color: #fff;
+}
+
+.gcome-arch-desc {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.86);
+  max-width: 650px;
+}
+
+.gcome-roulette-stepper {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.gcome-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.gcome-step-pill.is-roulette {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(236, 72, 153, 0.9));
+}
+
+.gcome-step-arrow {
+  font-size: 12px;
+  opacity: 0.72;
+  font-weight: 800;
+}
+
+.gcome-arch-kpi-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.gcome-arch-kpi-btn {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(10px);
+  border-radius: 16px;
+  padding: 12px 13px;
+  text-align: left;
+  color: #fff;
+  cursor: pointer;
+  display: grid;
+  gap: 3px;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.gcome-arch-kpi-btn:hover,
+.gcome-arch-kpi-btn.is-active {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.gcome-arch-kpi-btn span {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.gcome-arch-kpi-btn strong {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.gcome-arch-kpi-btn small {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.gcome-arch-main-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 5px;
+  border-radius: 18px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+}
+
+.gcome-arch-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--app-muted, #64748b);
+  border-radius: 13px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.gcome-arch-tab-btn b {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.gcome-arch-tab-btn.is-active {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6, #ec4899);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(139, 92, 246, 0.3);
+}
+
+.gcome-arch-tab-btn.is-active b {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.gcome-arch-dispatch-panel {
+  border-radius: 20px;
+  padding: 14px 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  display: grid;
+  gap: 12px;
+}
+
+.gcome-arch-dispatch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gcome-arch-quick-auto-btn {
+  border: none;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  color: #fff;
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gcome-arch-quick-auto-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gcome-arch-manual-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px dashed var(--app-border);
+}
+
+.gcome-arch-order-card {
+  position: relative;
+  border-left: 4px solid #8b5cf6;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.gcome-arch-order-card.is-roulette-tone {
+  border-left-color: #ec4899;
+}
+
+.gcome-arch-order-card.is-unassigned-tone {
+  border-left-color: #f59e0b;
+}
+
+.gcome-arch-order-card.is-archived-tone {
+  border-left-color: #64748b;
+}
+
+.gcome-arch-prod-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.gcome-arch-prod-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--app-border);
+}
+
+.gcome-arch-inline-dispatch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(99, 102, 241, 0.05);
+  border: 1px solid rgba(99, 102, 241, 0.14);
+}
+
+[data-theme="dark"] .gcome-arch-inline-dispatch-row {
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.gcome-carrier-mini-pill {
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.gcome-carrier-mini-pill.is-ecom-active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #059669;
+}
+
+.gcome-carrier-mini-pill.is-eco-active {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.5);
+  color: #2563eb;
+}
+
+[data-theme="dark"] .gcome-carrier-mini-pill.is-ecom-active { color: #34d399; }
+[data-theme="dark"] .gcome-carrier-mini-pill.is-eco-active { color: #60a5fa; }
+
+@media (max-width: 720px) {
+  .gcome-arch-hero {
+    padding: 16px 14px;
+    border-radius: 22px;
+  }
+  .gcome-arch-title {
+    font-size: 18px;
+  }
+  .gcome-arch-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .gcome-arch-kpi-btn strong {
+    font-size: 19px;
+  }
+  .gcome-arch-main-tabs {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+
 
 
 

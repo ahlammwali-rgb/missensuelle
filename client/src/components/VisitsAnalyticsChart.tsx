@@ -288,9 +288,11 @@ export function VisitsAnalyticsChart({
       { productKey: string; name: string; views: number; orders: number; conversionRate: number | null; liveCount: number }
     >();
     for (const row of productOverview.productRows) {
+      const liveCount = liveByProduct[row.productKey] ?? 0;
+      if (row.views <= 0 && liveCount <= 0) continue;
       merged.set(row.productKey, {
         ...row,
-        liveCount: liveByProduct[row.productKey] ?? 0,
+        liveCount,
       });
     }
     for (const [pk, count] of Object.entries(liveByProduct)) {
@@ -305,8 +307,19 @@ export function VisitsAnalyticsChart({
         });
       }
     }
-    return Array.from(merged.values()).sort((a, b) => b.liveCount - a.liveCount || b.views - a.views);
+    return Array.from(merged.values())
+      .filter(item => item.views > 0 || item.liveCount > 0)
+      .sort((a, b) => b.liveCount - a.liveCount || b.views - a.views);
   }, [productOverview.productRows, liveByProduct, data?.productNames]);
+
+  useEffect(() => {
+    if (
+      selectedProductKey !== "all" &&
+      !visibleProductPills.some(p => p.productKey === selectedProductKey)
+    ) {
+      setSelectedProductKey("all");
+    }
+  }, [selectedProductKey, visibleProductPills]);
 
   const points = summary.points;
   const pointCount = points.length;
