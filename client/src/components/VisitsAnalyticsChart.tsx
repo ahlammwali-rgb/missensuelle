@@ -531,9 +531,9 @@ export function VisitsAnalyticsChart({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Top Header Row: Mode Selector on Left + Live Badge & Refresh on Right, Full-Width Stats Below */}
+      {/* Top Header: Dropdown Mode Selector + Total / Multi-Counters + Refresh */}
       <div className="gcome-raw-top">
-        <div className="gcome-raw-header-line">
+        <div className="gcome-raw-stat">
           <div className="gcome-raw-label-row" ref={dropdownRef}>
             <button
               type="button"
@@ -602,38 +602,6 @@ export function VisitsAnalyticsChart({
             )}
           </div>
 
-          <div className="gcome-raw-right">
-            <button
-              type="button"
-              className={`gcome-live-now-pill${liveNowTotal > 0 ? " is-active" : ""}${showProductPanel ? " is-open" : ""}`}
-              onClick={() => setShowProductPanel(v => !v)}
-              title="Voir les visiteurs live et le détail par produit"
-            >
-              <span className="gcome-live-pulse-dot" />
-              <span>{liveNowTotal} en ligne</span>
-              <ChevronDown
-                size={12}
-                style={{
-                  transform: showProductPanel ? "rotate(180deg)" : "rotate(0deg)",
-                  transition: "transform 0.18s ease",
-                }}
-              />
-            </button>
-            {onRefresh && (
-              <button
-                type="button"
-                className="gcome-raw-refresh"
-                onClick={onRefresh}
-                title="Actualiser"
-                aria-label="Actualiser les statistiques"
-              >
-                <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="gcome-raw-stat">
           {viewMode === "global" ? (
             <div className="gcome-raw-global-stats" role="group" aria-label="Courbes affichées en vue globale">
               {GLOBAL_SERIES_CONFIG.map(({ key, label }) => {
@@ -648,10 +616,8 @@ export function VisitsAnalyticsChart({
                     className={`gcome-global-stat-pill is-toggleable is-${key} ${isOn ? "is-on" : "is-off"}`}
                     onClick={() => toggleGlobalSeries(key)}
                   >
-                    <span className="gcome-gs-label-wrap">
-                      <span className="gcome-gs-dot" />
-                      <span className="gcome-gs-label">{label}</span>
-                    </span>
+                    <span className="gcome-gs-dot" />
+                    <span className="gcome-gs-label">{label}</span>
                     <strong>{totalVal.toLocaleString("fr-FR")}</strong>
                   </button>
                 );
@@ -684,6 +650,38 @@ export function VisitsAnalyticsChart({
                 </span>
               )}
             </div>
+          )}
+        </div>
+
+        <div className="gcome-raw-right">
+          <button
+            type="button"
+            className={`gcome-live-now-pill${liveNowTotal > 0 ? " is-active" : ""}${showProductPanel ? " is-open" : ""}`}
+            onClick={() => setShowProductPanel(v => !v)}
+            title="Voir les visiteurs live et le détail par produit"
+          >
+            <span className="gcome-live-pulse-dot" />
+            <span>
+              {liveNowTotal} {liveNowTotal > 1 ? "en ligne" : "en ligne"}
+            </span>
+            <ChevronDown
+              size={12}
+              style={{
+                transform: showProductPanel ? "rotate(180deg)" : "rotate(0deg)",
+                transition: "transform 0.18s ease",
+              }}
+            />
+          </button>
+          {onRefresh && (
+            <button
+              type="button"
+              className="gcome-raw-refresh"
+              onClick={onRefresh}
+              title="Actualiser"
+              aria-label="Actualiser les statistiques"
+            >
+              <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
+            </button>
           )}
         </div>
       </div>
