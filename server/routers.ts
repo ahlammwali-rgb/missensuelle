@@ -14,6 +14,7 @@ import {
 import {
   adminCreateOrderSchema,
   discardDraftSchema,
+  dispatchSettingsSchema,
   orderCarrierSchema,
   recordOrderInteractionSchema,
   recoveryStatusSchema,
@@ -25,6 +26,8 @@ import {
   updateOrderStatusWithMetaSchema,
 } from "../shared/checkout";
 import {
+  archiveMemoryOrders,
+  assignMemoryOrdersToStaff,
   createAdminOrder,
   discardCheckoutDraft,
   convertAbandonedToOrder,
@@ -78,12 +81,14 @@ import {
   appendStaffActivityLog,
   deleteStaffMember,
   findStaffMemberByCode,
+  getDispatchSettings,
   getNotificationPreferences,
   getPublicPixelSecretsStatus,
   getServerPixelConfig,
   getStaffActivityLogs,
   getStaffMembers,
   savePushSubscriptionRecord,
+  setDispatchSettings,
   setNotificationPreferences,
   setServerPixelConfig,
   setServerPixelSecrets,
@@ -270,9 +275,13 @@ export const appRouter = router({
     // The UI may still send its search text; the server strips heavy per-order history arrays and returns historyCount instead.
     orders: adminProcedure
       .input(z.object({ query: z.string().optional() }).optional())
-      .query(async () => {
+      .query(async ({ ctx }) => {
         const all = await listCheckoutOrders();
-        return all.map(({ history, ...rest }): typeof all[number] => ({
+        const isOwner = isOwnerUser(ctx.user);
+        const actor = resolveActor(ctx.user);
+        // Confirmateurs ONLY see orders strictly assigned to them
+        const scoped = isOwner ? all : all.filter(o => o.assignedToId === actor.actorId);
+        return scoped.map(({ history, ...rest }): typeof all[number] => ({
           ...rest,
           historyCount: Array.isArray(history) && history.length > 0 ? history.length : 1,
         }));
@@ -290,14 +299,21 @@ export const appRouter = router({
         const actor = resolveActor(ctx.user, { actorId: input.actorId, actorName: input.actorName });
         const db = await getDb();
         if (!db) {
-          return updateMemoryOrderStatus(input.id, input.status, {
-            nrpLevel: input.nrpLevel,
-            postponedUntil: input.postponedUntil,
-            postponedNote: input.postponedNote,
-            cancelReason: input.cancelReason,
-            actorId: actor.actorId,
-            actorName: actor.actorName,
-          });
+          try {
+            return updateMemoryOrderStatus(input.id, input.status, {
+              nrpLevel: input.nrpLevel,
+              postponedUntil: input.postponedUntil,
+              postponedNote: input.postponedNote,
+              cancelReason: input.cancelReason,
+              actorId: actor.actorId,
+              actorName: actor.actorName,
+            });
+          } catch (error) {
+            if (error instanceof Error && error.name === "CheckoutValidationError") {
+              throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+            }
+            throw error;
+          }
         }
         return updateStoreOrderStatus(input.id, input.status);
       }),
@@ -366,12 +382,71 @@ export const appRouter = router({
       return {
         isOwner,
         currentActor,
+        dispatchSettings: getDispatchSettings(),
         staff: isOwner
           ? allStaff
           : allStaff.map(s => (s.id === currentActor.actorId ? s : { ...s, code: "••••" })),
         activityLogs: getStaffActivityLogs(800),
       };
     }),
+    dispatchSettingsUpdate: adminProcedure
+      .input(dispatchSettingsSchema.partial())
+      .mutation(async ({ ctx, input }) => {
+        if (!isOwnerUser(ctx.user)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Seul le propriétaire peut modifier les règles de dispatch et roulette." });
+        }
+        await listCheckoutOrders();
+        const updated = setDispatchSettings(input);
+        triggerStoreSave();
+        return updated;
+      }),
+    assignOrders: adminProcedure
+      .input(
+        z.object({
+          ids: z.array(z.number().int().positive()).min(1).max(200),
+          staffId: z.string().nullable(),
+          mode: z.enum(["specific", "round_robin"]).optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        if (!isOwnerUser(ctx.user)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Seul le propriétaire peut dispatcher les commandes." });
+        }
+        const actor = resolveActor(ctx.user);
+        try {
+          return await assignMemoryOrdersToStaff({
+            ids: input.ids,
+            staffId: input.staffId,
+            mode: input.mode,
+            actor,
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === "CheckoutValidationError") {
+            throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+          }
+          throw error;
+        }
+      }),
+    archiveOrders: adminProcedure
+      .input(
+        z.object({
+          ids: z.array(z.number().int().positive()).min(1).max(200),
+          archived: z.boolean(),
+          restoreToStatus: z.enum(["nouvelle", "annulee"]).optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        if (!isOwnerUser(ctx.user)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Seul le propriétaire peut archiver ou restaurer des commandes." });
+        }
+        const actor = resolveActor(ctx.user);
+        return await archiveMemoryOrders({
+          ids: input.ids,
+          archived: input.archived,
+          restoreToStatus: input.restoreToStatus,
+          actor,
+        });
+      }),
     siteVisits: adminProcedure.query(() => getSiteVisitAnalytics()),
     staffUpsert: adminProcedure
       .input(staffMemberSchema)

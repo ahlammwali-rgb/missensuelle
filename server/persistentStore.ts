@@ -20,6 +20,7 @@ import type {
   AbandonedCheckout,
   CheckoutOrder,
   CheckoutPayload,
+  DispatchSettings,
   StaffActivityLog,
   StaffMember,
   StaffMemberInput,
@@ -71,6 +72,42 @@ let memoryNotificationPreferences: NotificationPreferences = {
   notifyLivre: true,
 };
 
+let memoryDispatchSettings: DispatchSettings = {
+  autoDispatchEnabled: false,
+  rouletteEnabled: false,
+  blockRapidNrp: false,
+  minMinutesBetweenNrp: 60,
+};
+let memoryDispatchCursor = 0;
+
+export function getDispatchSettings(): DispatchSettings {
+  return { ...memoryDispatchSettings };
+}
+
+export function setDispatchSettings(patch: Partial<DispatchSettings>): DispatchSettings {
+  memoryDispatchSettings = {
+    autoDispatchEnabled: patch.autoDispatchEnabled ?? memoryDispatchSettings.autoDispatchEnabled,
+    rouletteEnabled: patch.rouletteEnabled ?? memoryDispatchSettings.rouletteEnabled,
+    blockRapidNrp: patch.blockRapidNrp ?? memoryDispatchSettings.blockRapidNrp,
+    minMinutesBetweenNrp:
+      typeof patch.minMinutesBetweenNrp === "number" && Number.isFinite(patch.minMinutesBetweenNrp)
+        ? Math.max(0, Math.min(720, Math.round(patch.minMinutesBetweenNrp)))
+        : memoryDispatchSettings.minMinutesBetweenNrp,
+  };
+  return { ...memoryDispatchSettings };
+}
+
+export function pickNextAvailableStaffMember(excludeIds: string[] = []): StaffMember | null {
+  const excluded = new Set(excludeIds.filter(Boolean));
+  const pool = getStaffMembers().filter(
+    m => m.active && m.availableForDispatch !== false && !excluded.has(m.id)
+  );
+  if (pool.length === 0) return null;
+  const idx = memoryDispatchCursor % pool.length;
+  memoryDispatchCursor = (memoryDispatchCursor + 1) % pool.length;
+  return pool[idx] ?? pool[0] ?? null;
+}
+
 export function getNotificationPreferences(): NotificationPreferences {
   return { ...memoryNotificationPreferences };
 }
@@ -93,6 +130,7 @@ type PersistedState = {
   sessions: SerializedSession[];
   pushSubscriptions?: PushSubscriptionRecord[];
   notificationPreferences?: NotificationPreferences;
+  dispatchSettings?: DispatchSettings;
   staffMembers?: StaffMember[];
   staffActivityLogs?: StaffActivityLog[];
   catalogProducts?: Record<string, unknown>[];
@@ -525,6 +563,7 @@ export function upsertStaffMember(input: StaffMemberInput): StaffMember {
     salaryEndDate: (input.salaryEndDate || existing?.salaryEndDate || defaults.end).trim(),
     payrollHistory: input.payrollHistory ?? existing?.payrollHistory ?? [],
     active: input.active ?? true,
+    availableForDispatch: input.availableForDispatch ?? existing?.availableForDispatch ?? true,
     createdAt,
     lastSeenAt: existing?.lastSeenAt,
   };
@@ -781,6 +820,10 @@ async function pushCloudState(state: PersistedState): Promise<void> {
           state.notificationPreferences ??
           existing.state?.notificationPreferences ??
           memoryNotificationPreferences,
+        dispatchSettings:
+          state.dispatchSettings ??
+          existing.state?.dispatchSettings ??
+          memoryDispatchSettings,
         staffMembers: state.staffMembers ?? existing.state?.staffMembers ?? getStaffMembers(),
         staffActivityLogs:
           state.staffActivityLogs ?? existing.state?.staffActivityLogs ?? memoryStaffActivityLogs,
@@ -892,6 +935,10 @@ function mergeStateIntoMemory(
       ...memoryNotificationPreferences,
       ...source.notificationPreferences,
     };
+  }
+
+  if (source.dispatchSettings) {
+    setDispatchSettings(source.dispatchSettings);
   }
 
   for (const member of source.staffMembers ?? []) {
@@ -1025,6 +1072,7 @@ export async function ensurePersistentStoreLoaded(
           sessions: serializeSessions(memorySessions),
           pushSubscriptions: Array.from(memoryPushSubscriptions.values()),
           notificationPreferences: memoryNotificationPreferences,
+          dispatchSettings: memoryDispatchSettings,
           staffMembers: getStaffMembers(),
           staffActivityLogs: memoryStaffActivityLogs,
           catalogProducts: memoryCatalogProducts,
@@ -1055,6 +1103,7 @@ export function schedulePersistentStoreSave(
     sessions: serializeSessions(memorySessions),
     pushSubscriptions: Array.from(memoryPushSubscriptions.values()),
     notificationPreferences: memoryNotificationPreferences,
+    dispatchSettings: memoryDispatchSettings,
     staffMembers: getStaffMembers(),
     staffActivityLogs: memoryStaffActivityLogs,
     catalogProducts: memoryCatalogProducts,

@@ -13,6 +13,7 @@ import {
   adminCreateOrderSchema,
   checkoutPayloadSchema,
   discardDraftSchema,
+  dispatchSettingsSchema,
   recordOrderInteractionSchema,
   recoveryStatusSchema,
   saveDraftSchema,
@@ -41,6 +42,8 @@ import {
   appendStaffActivityLog,
   clearSentVictoryTag,
   ensurePersistentStoreLoaded,
+  findStaffMemberById,
+  getDispatchSettings,
   schedulePersistentStoreSave,
   getNotificationPreferences,
   getServerCatalogProducts,
@@ -48,6 +51,7 @@ import {
   hasSentVictoryTag,
   markSentVictoryTag,
   normalizeOrderDeliveryHistory,
+  pickNextAvailableStaffMember,
   setServerCatalogProducts,
 } from "./persistentStore";
 import { sendAdminPushNotification } from "./webPush";
@@ -262,6 +266,139 @@ export type StatusUpdateMeta = {
   actorName?: string;
 };
 
+export function applyAutoDispatchIfEnabled(order: CheckoutOrder): boolean {
+  if (!order || order.archived || order.assignedToId) return false;
+  const settings = getDispatchSettings();
+  if (!settings.autoDispatchEnabled) return false;
+  const member = pickNextAvailableStaffMember();
+  if (!member) return false;
+  order.assignedToId = member.id;
+  order.assignedToName = member.name;
+  order.rouletteRound = order.rouletteRound ?? 1;
+  appendOrderHistory(order, {
+    type: "status_change",
+    actorId: "system",
+    actorName: "Auto-Dispatch",
+    summary: `🎯 Auto-Dispatch assigné à ${member.name} (Tour 1)`,
+  });
+  return true;
+}
+
+export async function assignMemoryOrdersToStaff(params: {
+  ids: number[];
+  staffId: string | null;
+  mode?: "specific" | "round_robin";
+  actor?: { actorId: string; actorName: string };
+}): Promise<{ updatedCount: number }> {
+  await loadStore();
+  const idSet = new Set(params.ids);
+  let updatedCount = 0;
+  const actorId = params.actor?.actorId || "owner";
+  const actorName = params.actor?.actorName || "Admin (Patron)";
+
+  for (const order of memoryOrders) {
+    if (!idSet.has(order.dbId) || order.archived) continue;
+
+    if (params.mode === "round_robin") {
+      const nextMember = pickNextAvailableStaffMember();
+      if (!nextMember) continue;
+      order.assignedToId = nextMember.id;
+      order.assignedToName = nextMember.name;
+      order.rouletteRound = order.rouletteRound ?? 1;
+      appendOrderHistory(order, {
+        type: "status_change",
+        actorId,
+        actorName,
+        summary: `🎯 Dispatch Round-Robin ➔ ${nextMember.name}`,
+      });
+      updatedCount++;
+    } else if (params.staffId === null) {
+      if (order.assignedToId) {
+        const prev = order.assignedToName || order.assignedToId;
+        order.assignedToId = undefined;
+        order.assignedToName = undefined;
+        appendOrderHistory(order, {
+          type: "status_change",
+          actorId,
+          actorName,
+          summary: `🔓 Assignation retirée (${prev})`,
+        });
+        updatedCount++;
+      }
+    } else {
+      const target = findStaffMemberById(params.staffId);
+      if (!target) throw new CheckoutValidationError("Confirmateur introuvable");
+      order.assignedToId = target.id;
+      order.assignedToName = target.name;
+      order.rouletteRound = order.rouletteRound ?? 1;
+      appendOrderHistory(order, {
+        type: "status_change",
+        actorId,
+        actorName,
+        summary: `🎯 Assignée manuellement à ${target.name}`,
+      });
+      updatedCount++;
+    }
+  }
+
+  if (updatedCount > 0) saveStore();
+  return { updatedCount };
+}
+
+export async function archiveMemoryOrders(params: {
+  ids: number[];
+  archived: boolean;
+  restoreToStatus?: "nouvelle" | "annulee";
+  actor?: { actorId: string; actorName: string };
+}): Promise<{ updatedCount: number }> {
+  await loadStore();
+  const idSet = new Set(params.ids);
+  const nowIso = new Date().toISOString();
+  const actorId = params.actor?.actorId || "owner";
+  const actorName = params.actor?.actorName || "Admin (Patron)";
+  let updatedCount = 0;
+
+  for (const order of memoryOrders) {
+    if (!idSet.has(order.dbId)) continue;
+    if (params.archived) {
+      if (!order.archived) {
+        order.archived = true;
+        order.archivedAt = nowIso;
+        order.archiveReason = order.archiveReason || "manual";
+        appendOrderHistory(order, {
+          type: "status_change",
+          actorId,
+          actorName,
+          summary: "🗄️ Commande archivée",
+        });
+        updatedCount++;
+      }
+    } else if (order.archived) {
+      order.archived = false;
+      order.archivedAt = undefined;
+      order.archiveReason = undefined;
+      if (params.restoreToStatus === "nouvelle" || order.status === "annulee") {
+        order.status = "nouvelle";
+        order.nrpLevel = undefined;
+        order.lastNrpAt = undefined;
+        order.rouletteRound = 1;
+        order.previousAssignees = [];
+        order.cancelReason = undefined;
+      }
+      appendOrderHistory(order, {
+        type: "status_change",
+        actorId,
+        actorName,
+        summary: "♻️ Commande restaurée depuis les Archives",
+      });
+      updatedCount++;
+    }
+  }
+
+  if (updatedCount > 0) saveStore();
+  return { updatedCount };
+}
+
 export function updateMemoryOrderStatus(
   id: number,
   status: CheckoutOrder["status"],
@@ -274,40 +411,100 @@ export function updateMemoryOrderStatus(
     const nowIso = new Date().toISOString();
     const actorId = meta?.actorId || "owner";
     const actorName = meta?.actorName || "Admin (Patron)";
+    const dispatchSettings = getDispatchSettings();
+
+    // Pre-check NRP rapid delay before mutating order state
+    let precomputedNrpLevel: 1 | 2 | 3 | undefined = found.nrpLevel;
+    let precomputedMinutesSinceLastNrp: number | undefined;
+    let precomputedRapidWarning = false;
+    if (status === "ne_repond_pas") {
+      if (meta?.nrpLevel) {
+        precomputedNrpLevel = meta.nrpLevel;
+      } else if (prevStatus === "ne_repond_pas") {
+        precomputedNrpLevel = Math.min(3, (found.nrpLevel || 1) + 1) as 1 | 2 | 3;
+      } else {
+        precomputedNrpLevel = 1;
+      }
+      if (found.lastNrpAt && (prevStatus === "ne_repond_pas" || (precomputedNrpLevel && precomputedNrpLevel > 1))) {
+        const diffMin = Math.round((Date.now() - new Date(found.lastNrpAt).getTime()) / 60000);
+        precomputedMinutesSinceLastNrp = Math.max(0, diffMin);
+        if (precomputedMinutesSinceLastNrp < 15) {
+          precomputedRapidWarning = true;
+        }
+        if (
+          dispatchSettings.blockRapidNrp &&
+          dispatchSettings.minMinutesBetweenNrp > 0 &&
+          precomputedMinutesSinceLastNrp < dispatchSettings.minMinutesBetweenNrp
+        ) {
+          const remaining = dispatchSettings.minMinutesBetweenNrp - precomputedMinutesSinceLastNrp;
+          throw new CheckoutValidationError(
+            `Patientez encore ${remaining} min avant de passer au NRP suivant (règle anti-NRP rapide : ${dispatchSettings.minMinutesBetweenNrp} min).`
+          );
+        }
+      }
+    }
 
     found.status = status;
-    found.assignedToId = actorId;
-    found.assignedToName = actorName;
+    // Preserve assigned confirmateur unless unassigned and a real staff user acts
+    if (actorId !== "owner" && actorId !== "system" && !found.assignedToId) {
+      found.assignedToId = actorId;
+      found.assignedToName = actorName;
+    }
 
     // Anti-triche #1 : Changement de statut sans appel préalable enregistré
     const noPriorCallWarning =
       (status === "confirmee" || status === "ne_repond_pas" || status === "reportee" || status === "annulee") &&
       (found.callCount || 0) === 0;
 
-    let rapidNrpWarning = false;
-    let minutesSinceLastNrp: number | undefined;
-    let nextNrpLevel: 1 | 2 | 3 | undefined = found.nrpLevel;
+    let rapidNrpWarning = precomputedRapidWarning;
+    let minutesSinceLastNrp: number | undefined = precomputedMinutesSinceLastNrp;
+    let nextNrpLevel: 1 | 2 | 3 | undefined = precomputedNrpLevel;
+    let rouletteOutcome: "none" | "rotated_to_second" | "cancelled_archived" = "none";
+    let rouletteTargetName = "";
 
     if (status === "ne_repond_pas") {
-      if (meta?.nrpLevel) {
-        nextNrpLevel = meta.nrpLevel;
-      } else if (prevStatus === "ne_repond_pas") {
-        nextNrpLevel = Math.min(3, (found.nrpLevel || 1) + 1) as 1 | 2 | 3;
-      } else {
-        nextNrpLevel = 1;
-      }
-      if (found.lastNrpAt && (prevStatus === "ne_repond_pas" || (nextNrpLevel && nextNrpLevel > 1))) {
-        const diffMin = Math.round((Date.now() - new Date(found.lastNrpAt).getTime()) / 60000);
-        minutesSinceLastNrp = Math.max(0, diffMin);
-        if (minutesSinceLastNrp < 15) {
-          rapidNrpWarning = true;
-        }
-      }
       found.nrpLevel = nextNrpLevel;
       found.lastNrpAt = nowIso;
+
+      if (nextNrpLevel === 3 && dispatchSettings.rouletteEnabled) {
+        const currentRound = found.rouletteRound ?? 1;
+        if (currentRound === 1) {
+          const seen = Array.from(
+            new Set(
+              [
+                ...(found.previousAssignees ?? []),
+                found.assignedToId,
+                actorId !== "owner" && actorId !== "system" ? actorId : "",
+              ].filter(Boolean) as string[]
+            )
+          );
+          const nextStaff = pickNextAvailableStaffMember(seen);
+          if (nextStaff) {
+            found.previousAssignees = seen;
+            found.assignedToId = nextStaff.id;
+            found.assignedToName = nextStaff.name;
+            found.rouletteRound = 2;
+            found.status = "nouvelle";
+            found.nrpLevel = undefined;
+            found.lastNrpAt = undefined;
+            found.rouletteMovedAt = nowIso;
+            rouletteOutcome = "rotated_to_second";
+            rouletteTargetName = nextStaff.name;
+          }
+        } else {
+          // 2ème confirmateur atteint NRP 3 -> Annulation + Archivage automatique
+          found.status = "annulee";
+          found.cancelReason = "NRP 3 (2ème confirmateur · Roulette épuisée)";
+          found.nrpLevel = 3;
+          found.archived = true;
+          found.archivedAt = nowIso;
+          found.archiveReason = "nrp_roulette_2";
+          rouletteOutcome = "cancelled_archived";
+        }
+      }
     }
 
-    if (status === "reportee") {
+    if (found.status === "reportee") {
       if (meta?.postponedUntil !== undefined) {
         found.postponedUntil = meta.postponedUntil || null;
       }
@@ -319,11 +516,11 @@ export function updateMemoryOrderStatus(
       found.postponedNotified = true;
     }
 
-    if (status === "annulee" && meta?.cancelReason !== undefined) {
+    if (found.status === "annulee" && meta?.cancelReason !== undefined && !found.cancelReason) {
       found.cancelReason = meta.cancelReason;
     }
 
-    if (status === "confirmee" || (status === "transferee" && !found.confirmedById)) {
+    if (found.status === "confirmee" || (found.status === "transferee" && !found.confirmedById)) {
       found.confirmedById = actorId;
       found.confirmedByName = actorName;
       found.confirmedAt = found.confirmedAt || nowIso;
@@ -336,10 +533,15 @@ export function updateMemoryOrderStatus(
     const toLabel =
       status === "ne_repond_pas" && nextNrpLevel
         ? `NRP ${nextNrpLevel}`
-        : STATUS_HUMAN_LABELS[status] || status;
+        : STATUS_HUMAN_LABELS[found.status] || found.status;
 
     let summary = `Statut : ${fromLabel} ➔ ${toLabel}`;
-    if (status === "reportee" && found.postponedUntil) {
+    if (rouletteOutcome === "rotated_to_second") {
+      summary = `🎰 Roulette NRP 3 (Tour 1) ➔ Réassignée à ${rouletteTargetName} (Tour 2 · NRP 0/3)`;
+    } else if (rouletteOutcome === "cancelled_archived") {
+      summary = `🗄️ NRP 3 (2ème confirmateur · Tour 2) ➔ Annulée et archivée automatiquement`;
+    }
+    if (found.status === "reportee" && found.postponedUntil) {
       const formattedRemind = new Date(found.postponedUntil).toLocaleString("fr-DZ", {
         day: "2-digit",
         month: "2-digit",
@@ -348,10 +550,10 @@ export function updateMemoryOrderStatus(
       });
       summary += ` (⏰ Rappel prévu le ${formattedRemind})`;
     }
-    if (status === "reportee" && found.postponedNote) {
+    if (found.status === "reportee" && found.postponedNote) {
       summary += ` — Note : "${found.postponedNote}"`;
     }
-    if (status === "annulee" && found.cancelReason) {
+    if (found.status === "annulee" && found.cancelReason && rouletteOutcome !== "cancelled_archived") {
       summary += ` — Motif : "${found.cancelReason}"`;
     }
 
@@ -366,13 +568,13 @@ export function updateMemoryOrderStatus(
     appendOrderHistory(
       found,
       {
-        type: status === "reportee" ? "postponed" : "status_change",
+        type: found.status === "reportee" ? "postponed" : "status_change",
         actorId,
         actorName,
         summary,
         meta: {
           statusFrom: prevStatus,
-          statusTo: status,
+          statusTo: found.status,
           nrpLevel: nextNrpLevel,
           postponedUntil: found.postponedUntil,
           postponedNote: found.postponedNote,
@@ -699,6 +901,7 @@ export async function restoreClientBackupOrders(orders: Array<Partial<CheckoutOr
 
 export async function syncGoogleSheetOrders(sheetUrl?: string, force = false) {
   await loadStore();
+  const prevIds = new Set(memoryOrders.map(o => o.id));
   const result = await importGoogleSheetToOrders(
     memoryOrders,
     saveStore,
@@ -707,6 +910,13 @@ export async function syncGoogleSheetOrders(sheetUrl?: string, force = false) {
     force
   );
   if (result.added > 0) {
+    let dispatchedAny = false;
+    for (const o of memoryOrders) {
+      if (!prevIds.has(o.id) && o.status === "nouvelle") {
+        if (applyAutoDispatchIfEnabled(o)) dispatchedAny = true;
+      }
+    }
+    if (dispatchedAny) saveStore();
     ordersNeedDedup = true;
   }
   return result;
@@ -819,8 +1029,9 @@ export async function createAdminOrder(
     address: normLoc.address,
     note: parsed.note || "",
     status,
-    assignedToId: actorId,
-    assignedToName: actorName,
+    ...(actorId !== "owner"
+      ? { assignedToId: actorId, assignedToName: actorName }
+      : {}),
     ...(status === "confirmee"
       ? {
           confirmedById: actorId,
@@ -840,6 +1051,9 @@ export async function createAdminOrder(
     ],
   };
 
+  if (actorId === "owner" && createdOrder.status === "nouvelle" && !createdOrder.assignedToId) {
+    applyAutoDispatchIfEnabled(createdOrder);
+  }
   memoryOrders.unshift(createdOrder);
   ordersNeedDedup = true;
 
@@ -1350,6 +1564,7 @@ export async function submitCheckoutOrder(
       attribution: { ...attribution, eventId: attribution.eventId || `purchase_${number}` },
     };
     memoryOrders.unshift(createdOrder);
+    applyAutoDispatchIfEnabled(createdOrder);
     ordersNeedDedup = true;
     if (current) {
       current.state = "submitted";
@@ -1615,7 +1830,7 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
     const number = orderNumber();
     const orderId = nextMemoryOrderId++;
     const now = new Date();
-    memoryOrders.unshift({
+    const convertedOrder: CheckoutOrder = {
       dbId: orderId,
       id: number,
       createdAt: now.toISOString(),
@@ -1633,7 +1848,9 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
       address: payload.address,
       note: [payload.note, "(transférée depuis commande abandonnée)"].filter(Boolean).join(" "),
       status: "nouvelle",
-    });
+    };
+    applyAutoDispatchIfEnabled(convertedOrder);
+    memoryOrders.unshift(convertedOrder);
     ordersNeedDedup = true;
     session.state = "submitted";
     session.orderId = orderId;

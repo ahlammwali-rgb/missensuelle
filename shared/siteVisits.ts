@@ -21,11 +21,24 @@ export type DailyVisitBucket = {
   bySource?: Partial<Record<VisitSource, number>>;
 };
 
+export type LiveVisitorSummary = {
+  windowMinutes: number;
+  totalActive: number;
+  byProduct: Record<string, number>;
+  recentViews: Array<{
+    at: string;
+    productKey: string;
+    productName: string;
+    source: VisitSource;
+  }>;
+};
+
 export type VisitAnalyticsData = {
   days: DailyVisitBucket[];
   todayDateKey: string;
   serverNowIso: string;
   productNames: Record<string, { name: string; slug?: string }>;
+  liveNow?: LiveVisitorSummary;
 };
 
 export type VisitSeriesPoint = {
@@ -295,7 +308,23 @@ export function buildVisitDashboardSummary(params: {
   const ordersByHour = new Array<number>(24).fill(0);
   const ordersByProduct = new Map<string, number>();
 
-  for (const order of orders) {
+  const filteredOrdersForProduct =
+    selectedProductKey && selectedProductKey !== "all"
+      ? orders.filter(order => {
+          const inferred = inferOrderProductKey(
+            {
+              id: order.id || "",
+              createdAt: order.createdAt,
+              productId: order.productId,
+              product: order.product || "",
+            },
+            catalog
+          );
+          return inferred === selectedProductKey;
+        })
+      : orders;
+
+  for (const order of filteredOrdersForProduct) {
     const parsed = parseOrderAlgiersDateAndHour(order.createdAt);
     if (!parsed || !currentKeySet.has(parsed.dateKey)) continue;
     const orderProdKey = inferOrderProductKey(order, catalog);
@@ -492,7 +521,10 @@ export type GlobalChartSeriesKey = "views" | "created" | "transferred" | "delive
 export type ChartViewMode = GlobalChartSeriesKey | "global";
 
 export interface OrderLikeForMultiChart {
+  id?: string;
   createdAt: string;
+  productId?: string;
+  product?: string;
   status?: string;
   carrier?: string | null;
   isDelivered?: boolean;
@@ -550,6 +582,7 @@ export function buildMultiMetricChartSummary(params: {
   orders: OrderLikeForMultiChart[];
   dateFilter: VisitDateFilterKey;
   selectedProductKey?: string;
+  catalog?: CatalogProductLike[];
   customFrom?: string;
   customTo?: string;
   now?: Date;
@@ -559,6 +592,7 @@ export function buildMultiMetricChartSummary(params: {
     orders,
     dateFilter,
     selectedProductKey = "all",
+    catalog = [],
     customFrom,
     customTo,
     now,
@@ -608,7 +642,23 @@ export function buildMultiMetricChartSummary(params: {
     byHour.set(dhKey, hAcc);
   };
 
-  for (const order of orders) {
+  const filteredOrdersForProduct =
+    selectedProductKey && selectedProductKey !== "all"
+      ? orders.filter(order => {
+          const inferred = inferOrderProductKey(
+            {
+              id: order.id || "",
+              createdAt: order.createdAt,
+              productId: order.productId,
+              product: order.product || "",
+            },
+            catalog
+          );
+          return inferred === selectedProductKey;
+        })
+      : orders;
+
+  for (const order of filteredOrdersForProduct) {
     const amount = Number(order.total || 0);
     const parsedCreated = parseOrderAlgiersDateAndHour(order.createdAt);
     recordOrderBucket(createdByDate, createdByDateHour, parsedCreated, amount);

@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import {
   buildMultiMetricChartSummary,
+  buildVisitDashboardSummary,
+  type CatalogProductLike,
   type ChartViewMode,
   type GlobalChartSeriesKey,
   type MultiMetricChartPoint,
@@ -168,20 +170,26 @@ function renderModeIcon(mode: ChartViewMode, size = 14) {
 export function VisitsAnalyticsChart({
   data,
   orders = [],
+  catalog = [],
   isLoading,
   isRefreshing,
   onRefresh,
+  onSelectProductFilter,
 }: {
   data: VisitAnalyticsData | undefined;
   orders?: OrderLikeForMultiChart[];
+  catalog?: CatalogProductLike[];
   isLoading?: boolean;
   isRefreshing?: boolean;
   onRefresh?: () => void;
+  onSelectProductFilter?: (productName: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<ChartViewMode>("views");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [swipeDir, setSwipeDir] = useState<"left" | "right" | null>(null);
   const [dateFilter, setDateFilter] = useState<VisitDateFilterKey>("today");
+  const [selectedProductKey, setSelectedProductKey] = useState<string>("all");
+  const [showProductPanel, setShowProductPanel] = useState(false);
   const [customFrom, setCustomFrom] = useState<string>("");
   const [customTo, setCustomTo] = useState<string>("");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -243,12 +251,62 @@ export function VisitsAnalyticsChart({
         data,
         orders,
         dateFilter,
-        selectedProductKey: "all",
+        selectedProductKey,
+        catalog,
         customFrom,
         customTo,
       }),
-    [data, orders, dateFilter, customFrom, customTo]
+    [data, orders, dateFilter, selectedProductKey, catalog, customFrom, customTo]
   );
+
+  const productOverview = useMemo(
+    () =>
+      buildVisitDashboardSummary({
+        data,
+        orders: orders.map(o => ({
+          id: o.id || "",
+          createdAt: o.createdAt,
+          productId: o.productId,
+          product: o.product || "",
+        })),
+        catalog,
+        dateFilter,
+        selectedProductKey,
+        compareMode: "none",
+        compareProductKey: "",
+        customFrom,
+        customTo,
+      }),
+    [data, orders, catalog, dateFilter, selectedProductKey, customFrom, customTo]
+  );
+
+  const liveNowTotal = data?.liveNow?.totalActive ?? 0;
+  const liveByProduct = data?.liveNow?.byProduct ?? {};
+  const visibleProductPills = useMemo(() => {
+    const merged = new Map<
+      string,
+      { productKey: string; name: string; views: number; orders: number; conversionRate: number | null; liveCount: number }
+    >();
+    for (const row of productOverview.productRows) {
+      merged.set(row.productKey, {
+        ...row,
+        liveCount: liveByProduct[row.productKey] ?? 0,
+      });
+    }
+    for (const [pk, count] of Object.entries(liveByProduct)) {
+      if (count > 0 && !merged.has(pk)) {
+        merged.set(pk, {
+          productKey: pk,
+          name: data?.productNames?.[pk]?.name || (pk === "__home__" ? "Accueil Boutique" : pk),
+          views: count,
+          orders: 0,
+          conversionRate: null,
+          liveCount: count,
+        });
+      }
+    }
+    return Array.from(merged.values()).sort((a, b) => b.liveCount - a.liveCount || b.views - a.views);
+  }, [productOverview.productRows, liveByProduct, data?.productNames]);
 
   const points = summary.points;
   const pointCount = points.length;
@@ -451,7 +509,7 @@ export function VisitsAnalyticsChart({
     setHoveredIdx(idx);
   };
 
-  const animKey = `${viewMode}-${dateFilter}-${customFrom}-${customTo}`;
+  const animKey = `${viewMode}-${dateFilter}-${selectedProductKey}-${customFrom}-${customTo}`;
 
   return (
     <section
@@ -583,6 +641,24 @@ export function VisitsAnalyticsChart({
         </div>
 
         <div className="gcome-raw-right">
+          <button
+            type="button"
+            className={`gcome-live-now-pill${liveNowTotal > 0 ? " is-active" : ""}${showProductPanel ? " is-open" : ""}`}
+            onClick={() => setShowProductPanel(v => !v)}
+            title="Voir les visiteurs live et le détail par produit"
+          >
+            <span className="gcome-live-pulse-dot" />
+            <span>
+              {liveNowTotal} {liveNowTotal > 1 ? "en ligne" : "en ligne"}
+            </span>
+            <ChevronDown
+              size={12}
+              style={{
+                transform: showProductPanel ? "rotate(180deg)" : "rotate(0deg)",
+                transition: "transform 0.18s ease",
+              }}
+            />
+          </button>
           {onRefresh && (
             <button
               type="button"
@@ -614,6 +690,41 @@ export function VisitsAnalyticsChart({
           </button>
         ))}
       </div>
+
+      {/* Product Filter Pills + Live Active Indicators */}
+      {visibleProductPills.length > 0 && (
+        <div className="gcome-raw-products" role="tablist" aria-label="Filtrer le graphe par produit">
+          <button
+            type="button"
+            className={`gcome-raw-product-pill ${selectedProductKey === "all" ? "is-active" : ""}`}
+            onClick={() => {
+              setSelectedProductKey("all");
+              setHoveredIdx(null);
+            }}
+          >
+            <span>Tous ({productOverview.totalViews})</span>
+          </button>
+          {visibleProductPills.slice(0, 14).map(prod => {
+            const active = selectedProductKey === prod.productKey;
+            return (
+              <button
+                key={prod.productKey}
+                type="button"
+                className={`gcome-raw-product-pill ${active ? "is-active" : ""}`}
+                onClick={() => {
+                  setSelectedProductKey(prev => (prev === prod.productKey ? "all" : prod.productKey));
+                  setHoveredIdx(null);
+                }}
+              >
+                {prod.liveCount > 0 && <span className="gcome-prod-live-dot" title="Visiteurs live en ce moment" />}
+                <span>{prod.name}</span>
+                <b>{prod.views}</b>
+                {prod.liveCount > 0 && <em className="gcome-prod-live-count">{prod.liveCount} live</em>}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {dateFilter === "custom" && (
         <div className="gcome-mcustom-dates">
@@ -1093,6 +1204,68 @@ export function VisitsAnalyticsChart({
           <ChevronRight size={14} />
         </button>
       </div>
+
+      {/* Expandable Live & Per-Product Analytics Drawer */}
+      {showProductPanel && (
+        <div className="gcome-live-products-drawer">
+          <div className="gcome-live-drawer-head">
+            <div>
+              <strong>📊 Vues Live & Performance par Produit</strong>
+              <small>
+                {liveNowTotal} visiteur{liveNowTotal > 1 ? "s" : ""} actif{liveNowTotal > 1 ? "s" : ""} (5 dernières min) · {summary.rangeLabel}
+              </small>
+            </div>
+            {productOverview.sourceTotals.length > 0 && (
+              <div className="gcome-live-sources">
+                {productOverview.sourceTotals.slice(0, 4).map(s => (
+                  <span key={s.source} className="gcome-live-source-chip">
+                    {s.source === "facebook" ? "FB" : s.source === "tiktok" ? "TikTok" : s.source === "google" ? "Google" : s.source} {s.pct}%
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {visibleProductPills.length === 0 ? (
+            <p className="gcome-live-empty">Aucune vue enregistrée sur cette période pour le moment.</p>
+          ) : (
+            <div className="gcome-live-products-list">
+              {visibleProductPills.map(row => (
+                <div
+                  key={row.productKey}
+                  className={`gcome-live-prod-row ${selectedProductKey === row.productKey ? "is-selected" : ""}`}
+                  onClick={() => setSelectedProductKey(prev => (prev === row.productKey ? "all" : row.productKey))}
+                >
+                  <div className="gcome-live-prod-name">
+                    {row.liveCount > 0 && <span className="gcome-prod-live-dot" />}
+                    <strong>{row.name}</strong>
+                    {row.liveCount > 0 && <span className="gcome-prod-live-count">{row.liveCount} live</span>}
+                  </div>
+                  <div className="gcome-live-prod-stats">
+                    <span>👁️ {row.views}</span>
+                    <span>🛍️ {row.orders} cmd</span>
+                    <span className="gcome-live-conv">
+                      {row.conversionRate !== null ? `${row.conversionRate}% conv.` : "—"}
+                    </span>
+                    {onSelectProductFilter && row.productKey !== "__home__" && row.productKey !== "__catalogue__" && (
+                      <button
+                        type="button"
+                        className="gcome-live-filter-btn"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onSelectProductFilter(row.name);
+                        }}
+                      >
+                        Voir cmd
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

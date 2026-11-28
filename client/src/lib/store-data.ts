@@ -98,6 +98,13 @@ export type Order = {
   historyCount?: number;
   history?: OrderHistoryEvent[];
   attribution?: OrderAttribution;
+  rouletteRound?: 1 | 2;
+  previousAssignees?: string[];
+  rouletteMovedAt?: string;
+  lastNrpAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archiveReason?: string;
 };
 
 export const heroImage = "/manus-storage/v-hero_de8d807e.jpg";

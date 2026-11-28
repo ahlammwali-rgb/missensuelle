@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlarmClock,
   AlertTriangle,
+  Archive,
   Bell,
   Calendar,
   CheckCircle2,
@@ -21,11 +22,15 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Shuffle,
+  SlidersHorizontal,
   Sparkles,
   TrendingUp,
   UserCheck,
+  Users,
   XCircle,
 } from "lucide-react";
+import type { StaffMember } from "@shared/checkout";
 import { formatDZD, getCatalogProducts, type Order, type OrderStatus } from "@/lib/store-data";
 import { formatOrderDate, getOrderStats, parseOrderDate } from "@/lib/admin-orders";
 import type { VisitAnalyticsData } from "@shared/siteVisits";
@@ -66,6 +71,15 @@ type Props = {
   visitAnalyticsLoading?: boolean;
   visitAnalyticsFetching?: boolean;
   onRefreshVisits?: () => void;
+  isOwner?: boolean;
+  staffList?: StaffMember[];
+  staffFilter?: string;
+  setStaffFilter?: (value: string) => void;
+  autoDispatchEnabled?: boolean;
+  rouletteEnabled?: boolean;
+  onAssignOrders?: (dbIds: number[], staffId: string | null, mode?: "specific" | "round_robin") => Promise<void> | void;
+  onArchiveOrders?: (dbIds: number[]) => Promise<void> | void;
+  onOpenStaffSettings?: () => void;
 };
 
 const activeDashboardStatuses: OrderStatus[] = ["nouvelle", "confirmee", "reportee", "ne_repond_pas", "annulee"];
@@ -187,12 +201,84 @@ export function AdminDashboard({
   visitAnalyticsLoading,
   visitAnalyticsFetching,
   onRefreshVisits,
+  isOwner,
+  staffList,
+  staffFilter,
+  setStaffFilter,
+  autoDispatchEnabled,
+  rouletteEnabled,
+  onAssignOrders,
+  onArchiveOrders,
+  onOpenStaffSettings,
 }: Props) {
   const stats = useMemo(() => getOrderStats(orders), [orders]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nrpSubFilter, setNrpSubFilter] = useState<"all" | 1 | 2 | 3>("all");
   const [openNrpMenuOrderId, setOpenNrpMenuOrderId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [kpiSlideIndex, setKpiSlideIndex] = useState<0 | 1>(0);
+  const kpiSliderRef = React.useRef<HTMLDivElement | null>(null);
+  const [selectedOrderDbIds, setSelectedOrderDbIds] = useState<number[]>([]);
+  const [targetAssignKey, setTargetAssignKey] = useState<string>("round_robin");
+  const [isDispatchBusy, setIsDispatchBusy] = useState(false);
+
+  const goToKpiSlide = (idx: 0 | 1) => {
+    setKpiSlideIndex(idx);
+    const track = kpiSliderRef.current;
+    if (track) {
+      track.scrollTo({ left: idx * track.clientWidth, behavior: "smooth" });
+    }
+  };
+
+  const handleKpiTrackScroll = () => {
+    const track = kpiSliderRef.current;
+    if (!track || track.clientWidth <= 0) return;
+    const idx = Math.round(track.scrollLeft / track.clientWidth) >= 1 ? 1 : 0;
+    if (idx !== kpiSlideIndex) setKpiSlideIndex(idx);
+  };
+
+  const detailedKpiStats = useMemo(() => {
+    let cancelledAmount = 0;
+    let postponedAmount = 0;
+    let nrpAmount = 0;
+    let nrp1 = 0;
+    let nrp2 = 0;
+    let nrp3 = 0;
+    let duePostponed = 0;
+    const nowMs = Date.now();
+    for (const o of orders) {
+      if (o.status === "annulee") cancelledAmount += Number(o.total) || 0;
+      if (o.status === "reportee") {
+        postponedAmount += Number(o.total) || 0;
+        if (o.postponedUntil && new Date(o.postponedUntil).getTime() <= nowMs) duePostponed++;
+      }
+      if (o.status === "ne_repond_pas") {
+        nrpAmount += Number(o.total) || 0;
+        const lvl = o.nrpLevel ?? 1;
+        if (lvl === 1) nrp1++;
+        else if (lvl === 2) nrp2++;
+        else if (lvl === 3) nrp3++;
+      }
+    }
+    return { cancelledAmount, postponedAmount, nrpAmount, nrp1, nrp2, nrp3, duePostponed };
+  }, [orders]);
+
+  const dispatchStats = useMemo(() => {
+    const byStaff = new Map<string, number>();
+    let unassigned = 0;
+    let roulette2 = 0;
+    for (const o of orders) {
+      if (!o.assignedToId) unassigned++;
+      else byStaff.set(o.assignedToId, (byStaff.get(o.assignedToId) || 0) + 1);
+      if (o.rouletteRound === 2) roulette2++;
+    }
+    return { byStaff, unassigned, roulette2 };
+  }, [orders]);
+
+  const selectedDbSet = useMemo(() => new Set(selectedOrderDbIds), [selectedOrderDbIds]);
+  const toggleSelectOrder = (dbId: number) => {
+    setSelectedOrderDbIds(prev => (prev.includes(dbId) ? prev.filter(id => id !== dbId) : [...prev, dbId]));
+  };
 
   const productImageByKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -278,87 +364,261 @@ export function AdminDashboard({
         isRefreshing={visitAnalyticsFetching}
         onRefresh={onRefreshVisits}
         orders={allOrders ?? orders}
+        catalog={getCatalogProducts()}
+        onSelectProductFilter={productName => setQuery(productName)}
       />
 
-      {/* ===== KPI CARDS GCOME ===== */}
-      <section className="app-kpi-grid">
-        <div className="app-kpi-card kpi-gradient-purple">
-          <div className="app-kpi-header">
-            <span className="app-kpi-icon-pill"><GcomeKpiChartIcon /></span>
-            <span className="app-kpi-title">Total Commandes</span>
+      {/* ===== SLIDER KPI CARDS GCOME (2 × 4 BLOCS) ===== */}
+      <div className="gcome-kpi-slider-wrap">
+        <div className="gcome-kpi-slider-bar">
+          <div className="gcome-kpi-slider-tabs" role="tablist" aria-label="Vues statistiques Dashboard">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kpiSlideIndex === 0}
+              className={`gcome-kpi-slide-tab ${kpiSlideIndex === 0 ? "is-active" : ""}`}
+              onClick={() => goToKpiSlide(0)}
+            >
+              📊 Vue Globale (4)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kpiSlideIndex === 1}
+              className={`gcome-kpi-slide-tab ${kpiSlideIndex === 1 ? "is-active" : ""}`}
+              onClick={() => goToKpiSlide(1)}
+            >
+              🎯 Statuts Détaillés (4)
+            </button>
           </div>
-          <div className="app-kpi-body">
-            <strong className="app-kpi-num">{stats.count}</strong>
-            <span className="app-kpi-sub">
-              {period === "Toutes les dates" ? "Période globale" : period}
-            </span>
+
+          <div className="gcome-kpi-slider-nav">
+            <button
+              type="button"
+              className="gcome-kpi-arrow"
+              onClick={() => goToKpiSlide(0)}
+              disabled={kpiSlideIndex === 0}
+              aria-label="Voir les 4 blocs généraux"
+            >
+              <ChevronRight size={15} style={{ transform: "rotate(180deg)" }} />
+            </button>
+            <div className="gcome-kpi-dots" aria-hidden="true">
+              <button
+                type="button"
+                className={`gcome-kpi-dot ${kpiSlideIndex === 0 ? "is-active" : ""}`}
+                onClick={() => goToKpiSlide(0)}
+                tabIndex={-1}
+              />
+              <button
+                type="button"
+                className={`gcome-kpi-dot ${kpiSlideIndex === 1 ? "is-active" : ""}`}
+                onClick={() => goToKpiSlide(1)}
+                tabIndex={-1}
+              />
+            </div>
+            <button
+              type="button"
+              className="gcome-kpi-arrow"
+              onClick={() => goToKpiSlide(1)}
+              disabled={kpiSlideIndex === 1}
+              aria-label="Slider vers les 4 blocs Confirmées, Annulées, NRP, Reportées"
+            >
+              <ChevronRight size={15} />
+            </button>
           </div>
-          <KpiSparkline
-            color="#8b5cf6"
-            gradId="spark-purple"
-            backPoints="M0 44 C 24 41, 44 45, 76 34 C 102 25, 118 32, 146 20 C 162 13, 172 11, 180 8"
-            points="M0 48 C 28 45, 52 38, 86 24 C 110 15, 130 28, 152 17 C 165 11, 173 6, 180 4"
-          />
         </div>
 
-        <div className="app-kpi-card kpi-gradient-orange">
-          <div className="app-kpi-header">
-            <span className="app-kpi-icon-pill pulse-orange"><GcomeKpiBellIcon /></span>
-            <span className="app-kpi-title">À traiter d'urgence</span>
-            {stats.pending > 0 && <span className="gcome-urgent-tri" aria-hidden="true"><AlertTriangle size={13} strokeWidth={2.5} /></span>}
-          </div>
-          <div className="app-kpi-body">
-            <strong className="app-kpi-num">{stats.pending}</strong>
-            <span className="app-kpi-sub">
-              {stats.pending ? "Nouvelles en attente d'appel" : "Toutes traitées ! 🎉"}
-            </span>
-          </div>
-          <KpiSparkline
-            color="#f59e0b"
-            gradId="spark-orange"
-            backPoints="M0 46 C 24 42, 46 34, 72 38 C 96 42, 116 28, 144 26 C 162 25, 171 17, 180 12"
-            points="M0 50 C 26 46, 48 39, 76 43 C 100 46, 122 33, 148 24 C 162 19, 172 15, 180 11"
-          />
-        </div>
+        <div
+          ref={kpiSliderRef}
+          className="gcome-kpi-slider-track"
+          onScroll={handleKpiTrackScroll}
+        >
+          {/* SLIDE 1 : VUE GLOBALE (4 BLOCS ORIGINAUX) */}
+          <div className="gcome-kpi-slide">
+            <section className="app-kpi-grid">
+              <div className="app-kpi-card kpi-gradient-purple">
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill"><GcomeKpiChartIcon /></span>
+                  <span className="app-kpi-title">Total Commandes</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{stats.count}</strong>
+                  <span className="app-kpi-sub">
+                    {period === "Toutes les dates" ? "Période globale" : period}
+                  </span>
+                </div>
+                <KpiSparkline
+                  color="#8b5cf6"
+                  gradId="spark-purple"
+                  backPoints="M0 44 C 24 41, 44 45, 76 34 C 102 25, 118 32, 146 20 C 162 13, 172 11, 180 8"
+                  points="M0 48 C 28 45, 52 38, 86 24 C 110 15, 130 28, 152 17 C 165 11, 173 6, 180 4"
+                />
+              </div>
 
-        <div className="app-kpi-card kpi-gradient-mint">
-          <div className="app-kpi-header">
-            <span className="app-kpi-icon-pill"><GcomeKpiCheckIcon /></span>
-            <span className="app-kpi-title">Taux Confirmation</span>
-          </div>
-          <div className="app-kpi-body">
-            <strong className="app-kpi-num">
-              {stats.confirmationRate === null ? "—" : `${new Intl.NumberFormat("fr-DZ", { maximumFractionDigits: 1 }).format(stats.confirmationRate)} %`}
-            </strong>
-            <span className="app-kpi-sub">
-              {stats.count ? `${stats.confirmedCount} confirmée(s) sur ${stats.count}` : "0 commande"}
-            </span>
-          </div>
-          <KpiSparkline
-            color="#10b981"
-            gradId="spark-mint"
-            backPoints="M0 46 C 32 45, 56 41, 90 30 C 118 22, 138 25, 162 13 C 171 9, 176 7, 180 5"
-            points="M0 50 C 30 48, 52 46, 86 38 C 114 31, 134 26, 156 16 C 168 10, 174 7, 180 4"
-          />
-        </div>
+              <div className="app-kpi-card kpi-gradient-orange">
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill pulse-orange"><GcomeKpiBellIcon /></span>
+                  <span className="app-kpi-title">À traiter d'urgence</span>
+                  {stats.pending > 0 && <span className="gcome-urgent-tri" aria-hidden="true"><AlertTriangle size={13} strokeWidth={2.5} /></span>}
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{stats.pending}</strong>
+                  <span className="app-kpi-sub">
+                    {stats.pending ? "Nouvelles en attente d'appel" : "Toutes traitées ! 🎉"}
+                  </span>
+                </div>
+                <KpiSparkline
+                  color="#f59e0b"
+                  gradId="spark-orange"
+                  backPoints="M0 46 C 24 42, 46 34, 72 38 C 96 42, 116 28, 144 26 C 162 25, 171 17, 180 12"
+                  points="M0 50 C 26 46, 48 39, 76 43 C 100 46, 122 33, 148 24 C 162 19, 172 15, 180 11"
+                />
+              </div>
 
-        <div className="app-kpi-card kpi-gradient-blue">
-          <div className="app-kpi-header">
-            <span className="app-kpi-icon-pill"><GcomeKpiWalletIcon /></span>
-            <span className="app-kpi-title">Montant Confirmé</span>
+              <div className="app-kpi-card kpi-gradient-mint">
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill"><GcomeKpiCheckIcon /></span>
+                  <span className="app-kpi-title">Taux Confirmation</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">
+                    {stats.confirmationRate === null ? "—" : `${new Intl.NumberFormat("fr-DZ", { maximumFractionDigits: 1 }).format(stats.confirmationRate)} %`}
+                  </strong>
+                  <span className="app-kpi-sub">
+                    {stats.count ? `${stats.confirmedCount} confirmée(s) sur ${stats.count}` : "0 commande"}
+                  </span>
+                </div>
+                <KpiSparkline
+                  color="#10b981"
+                  gradId="spark-mint"
+                  backPoints="M0 46 C 32 45, 56 41, 90 30 C 118 22, 138 25, 162 13 C 171 9, 176 7, 180 5"
+                  points="M0 50 C 30 48, 52 46, 86 38 C 114 31, 134 26, 156 16 C 168 10, 174 7, 180 4"
+                />
+              </div>
+
+              <div className="app-kpi-card kpi-gradient-blue">
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill"><GcomeKpiWalletIcon /></span>
+                  <span className="app-kpi-title">Montant Confirmé</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{formatDZD(stats.confirmedAmount)}</strong>
+                  <span className="app-kpi-sub">Prêt pour expédition COD</span>
+                </div>
+                <KpiSparkline
+                  color="#3b82f6"
+                  gradId="spark-blue"
+                  backPoints="M0 45 C 24 41, 48 44, 78 36 C 106 28, 128 33, 152 21 C 166 15, 173 14, 180 11"
+                  points="M0 49 C 28 45, 52 47, 82 39 C 110 32, 132 35, 156 24 C 168 18, 174 16, 180 12"
+                />
+              </div>
+            </section>
           </div>
-          <div className="app-kpi-body">
-            <strong className="app-kpi-num">{formatDZD(stats.confirmedAmount)}</strong>
-            <span className="app-kpi-sub">Prêt pour expédition COD</span>
+
+          {/* SLIDE 2 : 4 BLOCS STATUTS DÉTAILLÉS (CLIQUABLES POUR FILTRER) */}
+          <div className="gcome-kpi-slide">
+            <section className="app-kpi-grid">
+              <button
+                type="button"
+                className={`app-kpi-card kpi-gradient-mint is-clickable ${activeStatus === "confirmee" ? "is-selected-filter" : ""}`}
+                onClick={() => setActiveStatus("confirmee")}
+              >
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill" style={{ background: "rgba(16,185,129,0.14)", color: "#059669" }}>
+                    <CheckCircle2 size={18} />
+                  </span>
+                  <span className="app-kpi-title">Commandes Confirmées</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{statusCounts.confirmee}</strong>
+                  <span className="app-kpi-sub">{formatDZD(stats.confirmedAmount)} · Cliquer pour filtrer</span>
+                </div>
+                <KpiSparkline
+                  color="#10b981"
+                  gradId="spark-slide-conf"
+                  backPoints="M0 46 C 32 42, 60 36, 92 26 C 122 18, 148 19, 180 6"
+                  points="M0 50 C 30 46, 58 41, 90 31 C 120 22, 145 14, 180 4"
+                />
+              </button>
+
+              <button
+                type="button"
+                className={`app-kpi-card kpi-gradient-rose is-clickable ${activeStatus === "annulee" ? "is-selected-filter" : ""}`}
+                onClick={() => setActiveStatus("annulee")}
+              >
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill" style={{ background: "rgba(239,68,68,0.14)", color: "#dc2626" }}>
+                    <XCircle size={18} />
+                  </span>
+                  <span className="app-kpi-title">Commandes Annulées</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{statusCounts.annulee}</strong>
+                  <span className="app-kpi-sub">{formatDZD(detailedKpiStats.cancelledAmount)} · Cliquer pour filtrer</span>
+                </div>
+                <KpiSparkline
+                  color="#ef4444"
+                  gradId="spark-slide-cancel"
+                  backPoints="M0 24 C 34 26, 62 34, 96 38 C 126 42, 154 44, 180 46"
+                  points="M0 18 C 30 22, 58 30, 92 34 C 124 38, 150 42, 180 45"
+                />
+              </button>
+
+              <button
+                type="button"
+                className={`app-kpi-card kpi-gradient-orange is-clickable ${activeStatus === "ne_repond_pas" ? "is-selected-filter" : ""}`}
+                onClick={() => setActiveStatus("ne_repond_pas")}
+              >
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill" style={{ background: "rgba(245,158,11,0.16)", color: "#d97706" }}>
+                    <PhoneOff size={18} />
+                  </span>
+                  <span className="app-kpi-title">Ne Répond Pas (NRP)</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{statusCounts.ne_repond_pas}</strong>
+                  <span className="app-kpi-sub">
+                    NRP1: {detailedKpiStats.nrp1} · NRP2: {detailedKpiStats.nrp2} · NRP3: {detailedKpiStats.nrp3}
+                  </span>
+                </div>
+                <KpiSparkline
+                  color="#f59e0b"
+                  gradId="spark-slide-nrp"
+                  backPoints="M0 40 C 30 32, 58 44, 92 28 C 122 18, 150 32, 180 18"
+                  points="M0 44 C 28 38, 56 46, 88 31 C 118 22, 148 34, 180 20"
+                />
+              </button>
+
+              <button
+                type="button"
+                className={`app-kpi-card kpi-gradient-purple is-clickable ${activeStatus === "reportee" ? "is-selected-filter" : ""}`}
+                onClick={() => setActiveStatus("reportee")}
+              >
+                <div className="app-kpi-header">
+                  <span className="app-kpi-icon-pill" style={{ background: "rgba(139,92,246,0.14)", color: "#7c3aed" }}>
+                    <Clock size={18} />
+                  </span>
+                  <span className="app-kpi-title">Commandes Reportées</span>
+                </div>
+                <div className="app-kpi-body">
+                  <strong className="app-kpi-num">{statusCounts.reportee}</strong>
+                  <span className="app-kpi-sub">
+                    {detailedKpiStats.duePostponed > 0
+                      ? `🚨 ${detailedKpiStats.duePostponed} rappel(s) dû(s) · ${formatDZD(detailedKpiStats.postponedAmount)}`
+                      : `${formatDZD(detailedKpiStats.postponedAmount)} · Cliquer pour filtrer`}
+                  </span>
+                </div>
+                <KpiSparkline
+                  color="#8b5cf6"
+                  gradId="spark-slide-rep"
+                  backPoints="M0 42 C 28 36, 54 30, 88 36 C 120 42, 148 22, 180 16"
+                  points="M0 46 C 30 39, 58 32, 92 38 C 124 44, 152 24, 180 18"
+                />
+              </button>
+            </section>
           </div>
-          <KpiSparkline
-            color="#3b82f6"
-            gradId="spark-blue"
-            backPoints="M0 45 C 24 41, 48 44, 78 36 C 106 28, 128 33, 152 21 C 166 15, 173 14, 180 11"
-            points="M0 49 C 28 45, 52 47, 82 39 C 110 32, 132 35, 156 24 C 168 18, 174 16, 180 12"
-          />
         </div>
-      </section>
+      </div>
 
       {/* ===== MAIN GRID: ORDERS + SIDEBAR ===== */}
       <section className="app-main-grid">
@@ -516,6 +776,172 @@ export function AdminDashboard({
             </div>
           )}
 
+          {/* Filtre Confirmateurs + Barre Dispatch / Archivage (Patron uniquement) */}
+          {isOwner && (
+            <>
+              {staffList && staffList.length > 0 && setStaffFilter && (
+                <div className="gcome-staff-filter-row" role="group" aria-label="Filtrer par confirmateur">
+                  <button
+                    type="button"
+                    className={`gcome-staff-chip ${!staffFilter || staffFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => setStaffFilter("all")}
+                  >
+                    <Users size={13} />
+                    <span>Tous</span>
+                    <b>{orders.length}</b>
+                  </button>
+                  <button
+                    type="button"
+                    className={`gcome-staff-chip ${staffFilter === "unassigned" ? "is-active" : ""}`}
+                    onClick={() => setStaffFilter("unassigned")}
+                  >
+                    <span>🆕 Non assignées</span>
+                    <b>{dispatchStats.unassigned}</b>
+                  </button>
+                  {staffList.map(member => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      className={`gcome-staff-chip ${staffFilter === member.id ? "is-active" : ""}`}
+                      onClick={() => setStaffFilter(member.id)}
+                    >
+                      <span
+                        className="gcome-staff-dot"
+                        style={{ background: member.avatarColor || "#8b5cf6" }}
+                      />
+                      <span>{member.name}</span>
+                      <b>{dispatchStats.byStaff.get(member.id) || 0}</b>
+                    </button>
+                  ))}
+                  {(dispatchStats.roulette2 > 0 || rouletteEnabled) && (
+                    <button
+                      type="button"
+                      className={`gcome-staff-chip ${staffFilter === "roulette2" ? "is-active" : ""}`}
+                      onClick={() => setStaffFilter("roulette2")}
+                    >
+                      <Shuffle size={12} />
+                      <span>Roulette Tour 2</span>
+                      <b>{dispatchStats.roulette2}</b>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {(visibleOrders.length > 0 || selectedOrderDbIds.length > 0) && (
+                <div className="gcome-bulk-dispatch-bar">
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <label className="gcome-check-all-label">
+                      <input
+                        type="checkbox"
+                        checked={
+                          visibleOrders.filter(o => Boolean(o.dbId)).length > 0 &&
+                          visibleOrders.filter(o => Boolean(o.dbId)).every(o => selectedDbSet.has(o.dbId!))
+                        }
+                        onChange={() => {
+                          const visIds = visibleOrders.map(o => o.dbId).filter((id): id is number => Boolean(id));
+                          const allChecked = visIds.length > 0 && visIds.every(id => selectedDbSet.has(id));
+                          setSelectedOrderDbIds(prev =>
+                            allChecked
+                              ? prev.filter(id => !visIds.includes(id))
+                              : Array.from(new Set([...prev, ...visIds]))
+                          );
+                        }}
+                      />
+                      <span>
+                        {selectedOrderDbIds.length > 0
+                          ? `${selectedOrderDbIds.length} sélectionnée(s)`
+                          : `Tout cocher (${visibleOrders.length})`}
+                      </span>
+                    </label>
+
+                    {onOpenStaffSettings && (
+                      <div className="gcome-auto-pills">
+                        <button
+                          type="button"
+                          className={`gcome-auto-status-pill ${autoDispatchEnabled ? "is-on" : ""}`}
+                          onClick={onOpenStaffSettings}
+                          title="Configurer l'Auto-Dispatch et la Roulette NRP dans Confirmateurs & Salaires"
+                        >
+                          <SlidersHorizontal size={11} style={{ marginRight: 4, verticalAlign: "text-bottom" }} />
+                          Auto-Dispatch {autoDispatchEnabled ? "ON" : "OFF"} · Roulette {rouletteEnabled ? "ON" : "OFF"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedOrderDbIds.length > 0 && (
+                    <div className="gcome-dispatch-controls">
+                      {onAssignOrders && staffList && staffList.length > 0 && (
+                        <>
+                          <select
+                            className="gcome-dispatch-select"
+                            value={targetAssignKey}
+                            onChange={e => setTargetAssignKey(e.target.value)}
+                            aria-label="Choisir le confirmateur cible"
+                          >
+                            <option value="round_robin">✨ Auto Round-Robin (Dispos)</option>
+                            {staffList.map(m => (
+                              <option key={m.id} value={m.id}>
+                                👤 {m.name}{!m.active ? " (Suspendu)" : m.availableForDispatch === false ? " (Pause)" : ""}
+                              </option>
+                            ))}
+                            <option value="__unassign__">— Retirer l'assignation —</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="button button-gradient"
+                            style={{ height: 36, padding: "0 14px", fontSize: 12.5, fontWeight: 800, borderRadius: 10 }}
+                            disabled={isDispatchBusy}
+                            onClick={async () => {
+                              if (isDispatchBusy) return;
+                              setIsDispatchBusy(true);
+                              try {
+                                if (targetAssignKey === "round_robin") {
+                                  await onAssignOrders(selectedOrderDbIds, null, "round_robin");
+                                } else if (targetAssignKey === "__unassign__") {
+                                  await onAssignOrders(selectedOrderDbIds, null, "specific");
+                                } else {
+                                  await onAssignOrders(selectedOrderDbIds, targetAssignKey, "specific");
+                                }
+                                setSelectedOrderDbIds([]);
+                              } finally {
+                                setIsDispatchBusy(false);
+                              }
+                            }}
+                          >
+                            Dispatcher ({selectedOrderDbIds.length})
+                          </button>
+                        </>
+                      )}
+
+                      {onArchiveOrders && (
+                        <button
+                          type="button"
+                          className="button button-light"
+                          style={{ height: 36, padding: "0 12px", fontSize: 12.5, fontWeight: 800, borderRadius: 10 }}
+                          disabled={isDispatchBusy}
+                          onClick={async () => {
+                            if (isDispatchBusy) return;
+                            setIsDispatchBusy(true);
+                            try {
+                              await onArchiveOrders(selectedOrderDbIds);
+                              setSelectedOrderDbIds([]);
+                            } finally {
+                              setIsDispatchBusy(false);
+                            }
+                          }}
+                        >
+                          <Archive size={14} />
+                          <span>Archiver ({selectedOrderDbIds.length})</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
           {/* Orders Stream Cards */}
           <div className="app-orders-stream">
             {visibleOrders.map(order => {
@@ -523,22 +949,32 @@ export function AdminDashboard({
               const meta = statusMeta[order.status] ?? statusMeta.nouvelle;
               const statusLabel =
                 order.status === "ne_repond_pas"
-                  ? `Sans réponse · NRP ${order.nrpLevel ?? 1}`
+                  ? `Sans réponse · NRP ${order.nrpLevel ?? 1}/3`
                   : meta.label;
               const handlerName = order.confirmedByName || order.assignedToName;
               const isPostponeDue =
                 order.status === "reportee" &&
                 Boolean(order.postponedUntil) &&
                 new Date(order.postponedUntil!).getTime() <= Date.now();
+              const isSelected = Boolean(order.dbId && selectedDbSet.has(order.dbId));
 
               return (
                 <article
                   key={order.id}
-                  className={`app-order-card ${meta.cardClass} ${isNew ? "is-new-card" : ""}`}
+                  className={`app-order-card ${meta.cardClass} ${isNew ? "is-new-card" : ""} ${isSelected ? "is-selected" : ""}`}
                 >
                   {/* Top Bar: Dedicated Status Badge on Left + Date on Right */}
                   <div className="aoc-top">
                     <div className="aoc-status-badge-wrap" style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                      {isOwner && order.dbId && (
+                        <label className="gcome-order-checkbox-wrap" title="Sélectionner pour dispatch ou archivage">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOrder(order.dbId!)}
+                          />
+                        </label>
+                      )}
                       <span className={`aoc-status-pill ${meta.badgeClass}`}>
                         {isNew ? (
                           <span className="gcome-bolt-icon" aria-hidden="true">⚡</span>
@@ -547,6 +983,14 @@ export function AdminDashboard({
                         )}
                         <span className="aoc-status-text">{statusLabel}</span>
                       </span>
+                      {order.rouletteRound === 2 && (
+                        <span
+                          className="gcome-roulette-badge"
+                          title="Commande passée en 2ème chance via Roulette NRP 3. Un NRP 3 ici annulera et archivera la commande."
+                        >
+                          🎰 Roulette Tour 2
+                        </span>
+                      )}
                       {order.status === "transferee" && (
                         <span className="aoc-carrier-tag">E-com Delivery</span>
                       )}
@@ -555,14 +999,33 @@ export function AdminDashboard({
                           📦 Livrée ✅
                         </span>
                       )}
-                      {handlerName && (
-                        <span
-                          className="gcome-meta-badge gcome-meta-badge--indigo"
-                          title="Confirmateur en charge de cette commande"
+                      {isOwner && staffList && staffList.length > 0 && order.dbId && onAssignOrders ? (
+                        <select
+                          className="gcome-inline-assign-select"
+                          value={order.assignedToId || ""}
+                          aria-label={`Assigner la commande ${order.id}`}
+                          onChange={e => {
+                            const nextId = e.target.value || null;
+                            void onAssignOrders([order.dbId!], nextId, "specific");
+                          }}
                         >
-                          <UserCheck size={12} />
-                          <span>Suivi par : {handlerName}</span>
-                        </span>
+                          <option value="">👤 Non assignée</option>
+                          {staffList.map(m => (
+                            <option key={m.id} value={m.id}>
+                              👤 {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        handlerName && (
+                          <span
+                            className="gcome-meta-badge gcome-meta-badge--indigo"
+                            title="Confirmateur en charge de cette commande"
+                          >
+                            <UserCheck size={12} />
+                            <span>Suivi par : {handlerName}</span>
+                          </span>
+                        )
                       )}
                       {(order.callCount ?? 0) > 0 && (
                         <span
@@ -905,15 +1368,28 @@ export function AdminDashboard({
                         <span>Annuler</span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        className="aoc-btn aoc-btn-reopen"
-                        onClick={() => onUpdateStatus?.(order.id, "nouvelle")}
-                        title="Rétablir en nouvelle commande"
-                      >
-                        <RotateCcw size={14} />
-                        <span>Rétablir</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="aoc-btn aoc-btn-reopen"
+                          onClick={() => onUpdateStatus?.(order.id, "nouvelle")}
+                          title="Rétablir en nouvelle commande"
+                        >
+                          <RotateCcw size={14} />
+                          <span>Rétablir</span>
+                        </button>
+                        {isOwner && onArchiveOrders && order.dbId && (
+                          <button
+                            type="button"
+                            className="aoc-btn aoc-btn-cancel"
+                            onClick={() => void onArchiveOrders([order.dbId!])}
+                            title="Déplacer cette commande annulée vers les Archives"
+                          >
+                            <Archive size={14} />
+                            <span>Archiver</span>
+                          </button>
+                        )}
+                      </>
                     )}
 
                     <button

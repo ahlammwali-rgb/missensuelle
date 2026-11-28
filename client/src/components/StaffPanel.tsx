@@ -9,10 +9,14 @@ import {
   FileText,
   History,
   PackageCheck,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Save,
+  Shuffle,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -21,6 +25,7 @@ import {
 import "./staff-app.css";
 import type {
   CheckoutOrder,
+  DispatchSettings,
   StaffMember,
   StaffPayrollProductBreakdown,
   StaffPayrollRecord,
@@ -173,6 +178,15 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
       notify("Statut de livraison et commission mis à jour 🎉", "victory");
     },
   });
+  const dispatchSettingsMutation = trpc.admin.dispatchSettingsUpdate.useMutation({
+    onSuccess: async next => {
+      await utils.admin.staffData.invalidate();
+      notify(
+        `Paramètres mis à jour (Dispatch ${next.autoDispatchEnabled ? "ON" : "OFF"} · Roulette ${next.rouletteEnabled ? "ON" : "OFF"}) ✓`
+      );
+    },
+    onError: err => notify(err.message || "Mise à jour impossible", "urgent"),
+  });
   const syncDeliveriesMutation = trpc.admin.syncDeliveredFromCarriers.useMutation({
     onSuccess: async res => {
       if (res.syncedCount > 0 || (res as { revertedCount?: number }).revertedCount) {
@@ -209,10 +223,17 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
   const [salaryStartDate, setSalaryStartDate] = useState<string>(() => getMonthStartIsoDate());
   const [salaryEndDate, setSalaryEndDate] = useState<string>(() => addOneMonthIsoDate(getMonthStartIsoDate()));
   const [active, setActive] = useState(true);
+  const [availableForDispatch, setAvailableForDispatch] = useState(true);
 
   const isOwner = staffQuery.data?.isOwner ?? true;
   const staffList = staffQuery.data?.staff ?? [];
   const activityLogs = staffQuery.data?.activityLogs ?? [];
+  const dispatchSettings: DispatchSettings = staffQuery.data?.dispatchSettings ?? {
+    autoDispatchEnabled: false,
+    rouletteEnabled: false,
+    blockRapidNrp: false,
+    minMinutesBetweenNrp: 60,
+  };
   const orderById = useMemo(() => new Map(orders.map(o => [o.id, o])), [orders]);
 
   // Helper to resolve which catalog products appear in an order (supports Cross-Sell 2nd product with " + ")
@@ -281,6 +302,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
     setSalaryStartDate(monthStart);
     setSalaryEndDate(addOneMonthIsoDate(monthStart));
     setActive(true);
+    setAvailableForDispatch(true);
     setIsFormOpen(true);
   };
 
@@ -308,6 +330,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
     setSalaryStartDate(start);
     setSalaryEndDate(end);
     setActive(m.active);
+    setAvailableForDispatch(m.availableForDispatch !== false);
     setIsFormOpen(true);
   };
 
@@ -331,6 +354,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
       salaryEndDate: salaryEndDate || addOneMonthIsoDate(salaryStartDate || getTodayIsoDate()),
       payrollHistory: editingMember?.payrollHistory || [],
       active,
+      availableForDispatch,
     });
   };
 
@@ -581,6 +605,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
       salaryEndDate: nextEnd,
       payrollHistory: [record, ...previousHistory],
       active: m.active,
+      availableForDispatch: m.availableForDispatch !== false,
     });
     setPeriod("salary_period");
     notify(`Nouveau mois démarré pour ${m.name} (${formatDateFr(today)} ➔ ${formatDateFr(nextEnd)}) 🎉`, "victory");
@@ -958,6 +983,118 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
         </div>
       </div>
 
+      {/* Automatisation Dispatch & Roulette NRP (Patron uniquement) */}
+      {isOwner && (
+        <section className="gcome-automation-card" aria-label="Paramètres d'automatisation confirmateurs">
+          <div className="gcome-automation-head">
+            <div>
+              <span className="eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <SlidersHorizontal size={13} /> Automatisation Équipe
+              </span>
+              <h3 style={{ margin: "4px 0 2px", fontSize: 16, fontWeight: 900 }}>
+                Dispatch Automatique &amp; Roulette NRP 3
+              </h3>
+              <p style={{ margin: 0, fontSize: 12.5, color: "#64748b" }}>
+                Activez ces options uniquement lorsque vous aurez plusieurs confirmateurs en poste. Chaque confirmateur ne voit que ses commandes assignées.
+              </p>
+            </div>
+            <span className="sp-dispo-btn is-online">
+              🟢 {staffList.filter(s => s.active && s.availableForDispatch !== false).length} dispo(s) sur {staffList.length}
+            </span>
+          </div>
+
+          <div className="gcome-automation-grid">
+            <div className={`gcome-toggle-card ${dispatchSettings.autoDispatchEnabled ? "is-on" : ""}`}>
+              <div className="gcome-toggle-row">
+                <div>
+                  <strong style={{ fontSize: 13.5, display: "block" }}>⚡ Auto-Dispatch (Round-Robin)</strong>
+                  <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                    {dispatchSettings.autoDispatchEnabled
+                      ? "Activé : répartit les nouvelles commandes automatiquement"
+                      : "Désactivé : idéal tant qu'il n'y a qu'1 confirmatrice"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`gcome-switch-btn ${dispatchSettings.autoDispatchEnabled ? "is-on" : ""}`}
+                  disabled={dispatchSettingsMutation.isPending}
+                  onClick={() =>
+                    dispatchSettingsMutation.mutate({
+                      autoDispatchEnabled: !dispatchSettings.autoDispatchEnabled,
+                    })
+                  }
+                >
+                  {dispatchSettings.autoDispatchEnabled ? "ACTIF ✓" : "DÉSACTIVÉ"}
+                </button>
+              </div>
+            </div>
+
+            <div className={`gcome-toggle-card ${dispatchSettings.rouletteEnabled ? "is-on" : ""}`}>
+              <div className="gcome-toggle-row">
+                <div>
+                  <strong style={{ fontSize: 13.5, display: "block" }}>🎰 Roulette NRP 3 (2ème chance)</strong>
+                  <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                    {dispatchSettings.rouletteEnabled
+                      ? "Activé : NRP 3 ➔ 2ème confirmateur ➔ NRP 3 ➔ Annulée & Archivée"
+                      : "Désactivé : NRP 3 reste chez le confirmateur actuel"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`gcome-switch-btn ${dispatchSettings.rouletteEnabled ? "is-on" : ""}`}
+                  disabled={dispatchSettingsMutation.isPending}
+                  onClick={() =>
+                    dispatchSettingsMutation.mutate({
+                      rouletteEnabled: !dispatchSettings.rouletteEnabled,
+                    })
+                  }
+                >
+                  {dispatchSettings.rouletteEnabled ? "ACTIF ✓" : "DÉSACTIVÉ"}
+                </button>
+              </div>
+            </div>
+
+            <div className={`gcome-toggle-card ${dispatchSettings.blockRapidNrp ? "is-on" : ""}`}>
+              <div className="gcome-toggle-row">
+                <div>
+                  <strong style={{ fontSize: 13.5, display: "block" }}>🛡️ Délai minimum entre NRP</strong>
+                  <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                    Empêche de enchaîner NRP 1/2/3 trop vite ({dispatchSettings.minMinutesBetweenNrp ?? 60} min)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`gcome-switch-btn ${dispatchSettings.blockRapidNrp ? "is-on" : ""}`}
+                  disabled={dispatchSettingsMutation.isPending}
+                  onClick={() =>
+                    dispatchSettingsMutation.mutate({
+                      blockRapidNrp: !dispatchSettings.blockRapidNrp,
+                    })
+                  }
+                >
+                  {dispatchSettings.blockRapidNrp ? "ACTIF ✓" : "DÉSACTIVÉ"}
+                </button>
+              </div>
+              {dispatchSettings.blockRapidNrp && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "#64748b" }}>Délai :</span>
+                  {[15, 30, 60, 120].map(mins => (
+                    <button
+                      key={mins}
+                      type="button"
+                      className={`sp-dispo-btn ${dispatchSettings.minMinutesBetweenNrp === mins ? "is-online" : ""}`}
+                      onClick={() => dispatchSettingsMutation.mutate({ minMinutesBetweenNrp: mins })}
+                    >
+                      {mins} min
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Global Team KPI Strip */}
       {staffList.length > 0 && (
         <div className="sp-global-kpis">
@@ -1075,6 +1212,34 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
                           <span className={`sp-status-pill ${m.active ? "is-active" : "is-suspended"}`}>
                             {m.isOwnerProfile ? "👑 Patron" : m.active ? "Actif" : "Suspendu"}
                           </span>
+                          {!m.isOwnerProfile && isOwner && (
+                            <button
+                              type="button"
+                              className={`sp-dispo-btn ${m.availableForDispatch !== false ? "is-online" : ""}`}
+                              title="Activer/mettre en pause ce confirmateur pour l'Auto-Dispatch et la Roulette NRP"
+                              onClick={() =>
+                                upsertMutation.mutate({
+                                  id: m.id,
+                                  name: m.name,
+                                  phone: m.phone,
+                                  code: m.code,
+                                  avatarColor: m.avatarColor,
+                                  baseSalary: m.baseSalary,
+                                  commissionPerDelivered: m.commissionPerDelivered,
+                                  upsellBonusPerDelivered: m.upsellBonusPerDelivered,
+                                  productCommissions: m.productCommissions || {},
+                                  salaryStartDate: st.effectiveStart,
+                                  salaryEndDate: st.effectiveEnd,
+                                  payrollHistory: m.payrollHistory || [],
+                                  active: m.active,
+                                  availableForDispatch: !(m.availableForDispatch !== false),
+                                })
+                              }
+                            >
+                              {m.availableForDispatch !== false ? <Play size={10} /> : <Pause size={10} />}
+                              <span>{m.availableForDispatch !== false ? "Dispo Dispatch" : "En pause"}</span>
+                            </button>
+                          )}
                         </div>
                         <div className="sp-code-row">
                           {m.isOwnerProfile ? (
@@ -1247,6 +1412,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
                                   salaryEndDate: addOneMonthIsoDate(newStart),
                                   payrollHistory: m.payrollHistory || [],
                                   active: m.active,
+                                  availableForDispatch: m.availableForDispatch !== false,
                                 });
                               }}
                               style={{ width: "100%", height: "32px", fontSize: "12px", padding: "0 6px", borderRadius: "8px", border: "1px solid #cbd5e1", marginTop: "3px" }}
@@ -1274,6 +1440,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
                                   salaryEndDate: newEnd,
                                   payrollHistory: m.payrollHistory || [],
                                   active: m.active,
+                                  availableForDispatch: m.availableForDispatch !== false,
                                 });
                               }}
                               style={{ width: "100%", height: "32px", fontSize: "12px", padding: "0 6px", borderRadius: "8px", border: "1px solid #cbd5e1", marginTop: "3px" }}
@@ -2074,6 +2241,17 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
                   </select>
                 </label>
               </div>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 700 }}>
+                Disponibilité Auto-Dispatch &amp; Roulette NRP
+                <select
+                  value={availableForDispatch ? "1" : "0"}
+                  onChange={e => setAvailableForDispatch(e.target.value === "1")}
+                >
+                  <option value="1">🟢 Disponible (Reçoit les commandes du Dispatch &amp; Roulette)</option>
+                  <option value="0">⏸️ En Pause (Ne reçoit pas d'auto-attribution ni de Roulette)</option>
+                </select>
+              </label>
 
               <div>
                 <span style={{ fontSize: "12px", fontWeight: 700, display: "block", marginBottom: "6px" }}>

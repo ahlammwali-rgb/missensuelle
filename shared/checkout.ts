@@ -144,7 +144,16 @@ export const staffMemberSchema = z.object({
   salaryEndDate: z.string().trim().max(40).optional(),
   payrollHistory: z.array(staffPayrollRecordSchema).optional(),
   active: z.boolean().default(true),
+  availableForDispatch: z.boolean().optional(),
 });
+
+export const dispatchSettingsSchema = z.object({
+  autoDispatchEnabled: z.boolean().default(false),
+  rouletteEnabled: z.boolean().default(false),
+  blockRapidNrp: z.boolean().default(false),
+  minMinutesBetweenNrp: z.number().int().min(0).max(720).default(60),
+});
+export type DispatchSettings = z.infer<typeof dispatchSettingsSchema>;
 
 export type OrderHistoryChange = {
   field: string;
@@ -202,6 +211,7 @@ export type StaffMember = {
   salaryEndDate?: string;
   payrollHistory?: StaffPayrollRecord[];
   active: boolean;
+  availableForDispatch?: boolean;
   createdAt: string;
   lastSeenAt?: string;
 };
@@ -264,6 +274,12 @@ export type CheckoutOrder = {
   cancelReason?: string;
   assignedToId?: string;
   assignedToName?: string;
+  rouletteRound?: 1 | 2;
+  previousAssignees?: string[];
+  rouletteMovedAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archiveReason?: string;
   confirmedById?: string;
   confirmedByName?: string;
   confirmedAt?: string;

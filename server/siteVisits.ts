@@ -39,6 +39,35 @@ let productNames: Record<string, { name: string; slug?: string }> = {};
 const dailyUniqueSiteSet = new Map<string, Set<string>>();
 const dailyUniqueProductSet = new Map<string, Set<string>>();
 
+// Live 5-minute active visitors + recent stream in RAM (non-PII hashed visitor keys)
+const LIVE_WINDOW_MS = 5 * 60 * 1000;
+const recentActiveVisitors = new Map<
+  string,
+  { lastSeenMs: number; productKey: string; productName: string; source: VisitSource }
+>();
+let recentVisitEvents: Array<{
+  at: string;
+  atMs: number;
+  productKey: string;
+  productName: string;
+  source: VisitSource;
+}> = [];
+
+function pruneLiveVisitors(nowMs: number) {
+  for (const [k, entry] of recentActiveVisitors.entries()) {
+    if (nowMs - entry.lastSeenMs > LIVE_WINDOW_MS) {
+      recentActiveVisitors.delete(k);
+    }
+  }
+  if (recentActiveVisitors.size > 500) {
+    const oldest = Array.from(recentActiveVisitors.entries())
+      .sort((a, b) => a[1].lastSeenMs - b[1].lastSeenMs)
+      .slice(0, recentActiveVisitors.size - 500);
+    for (const [k] of oldest) recentActiveVisitors.delete(k);
+  }
+  recentVisitEvents = recentVisitEvents.filter(ev => nowMs - ev.atMs <= 30 * 60 * 1000).slice(0, 20);
+}
+
 let loadPromise: Promise<void> | null = null;
 let cloudVisitsLoaded = false;
 let dirty = false;
@@ -305,6 +334,8 @@ export function resetVisitStoreForTest() {
   productNames = {};
   dailyUniqueSiteSet.clear();
   dailyUniqueProductSet.clear();
+  recentActiveVisitors.clear();
+  recentVisitEvents = [];
   loadPromise = null;
   dirty = false;
 }
@@ -404,6 +435,23 @@ export async function recordSiteVisit(input: {
   bucket.bySource = bucket.bySource || {};
   bucket.bySource[source] = (bucket.bySource[source] ?? 0) + 1;
 
+  // Record live presence (active window 5 min)
+  const nowMs = now.getTime();
+  recentActiveVisitors.set(visitorHash, {
+    lastSeenMs: nowMs,
+    productKey,
+    productName: displayName,
+    source,
+  });
+  recentVisitEvents.unshift({
+    at: now.toISOString(),
+    atMs: nowMs,
+    productKey,
+    productName: displayName,
+    source,
+  });
+  pruneLiveVisitors(nowMs);
+
   scheduleVisitsSave();
   return { recorded: true, dateKey };
 }
@@ -411,11 +459,28 @@ export async function recordSiteVisit(input: {
 export async function getSiteVisitAnalytics(): Promise<VisitAnalyticsData> {
   await ensureVisitStoreReady().catch(() => {});
   const now = new Date();
+  const nowMs = now.getTime();
+  pruneLiveVisitors(nowMs);
+  const byProductLive: Record<string, number> = {};
+  for (const entry of recentActiveVisitors.values()) {
+    byProductLive[entry.productKey] = (byProductLive[entry.productKey] ?? 0) + 1;
+  }
   const days = Array.from(visitDays.values()).sort((a, b) => a.date.localeCompare(b.date));
   return {
     days,
     todayDateKey: getAlgiersDateKey(now),
     serverNowIso: now.toISOString(),
     productNames: { ...productNames },
+    liveNow: {
+      windowMinutes: 5,
+      totalActive: recentActiveVisitors.size,
+      byProduct: byProductLive,
+      recentViews: recentVisitEvents.slice(0, 8).map(({ at, productKey, productName, source }) => ({
+        at,
+        productKey,
+        productName,
+        source,
+      })),
+    },
   };
 }
