@@ -11,10 +11,28 @@ import {
 } from "../shared/siteVisits";
 import { getCloudToken } from "./persistentStore";
 
+type PersistedLiveVisitor = {
+  visitorHash: string;
+  lastSeenMs: number;
+  productKey: string;
+  productName: string;
+  source: VisitSource;
+};
+
+type PersistedRecentView = {
+  at: string;
+  atMs: number;
+  productKey: string;
+  productName: string;
+  source: VisitSource;
+};
+
 type PersistedVisitsState = {
   updatedAt: string;
   days: Record<string, DailyVisitBucket>;
   productNames: Record<string, { name: string; slug?: string }>;
+  liveVisitors?: PersistedLiveVisitor[];
+  recentViews?: PersistedRecentView[];
 };
 
 const CLOUD_VISITS_URL =
@@ -173,6 +191,42 @@ function mergeVisitsStateIntoMemory(raw: PersistedVisitsState | null | undefined
       }
     }
   }
+  const nowMs = Date.now();
+  if (Array.isArray(raw.liveVisitors)) {
+    for (const lv of raw.liveVisitors) {
+      if (!lv?.visitorHash || !Number.isFinite(lv.lastSeenMs)) continue;
+      if (nowMs - lv.lastSeenMs > LIVE_WINDOW_MS) continue;
+      const cur = recentActiveVisitors.get(lv.visitorHash);
+      if (!cur || lv.lastSeenMs > cur.lastSeenMs) {
+        recentActiveVisitors.set(lv.visitorHash, {
+          lastSeenMs: lv.lastSeenMs,
+          productKey: lv.productKey || "__home__",
+          productName: lv.productName || "Boutique",
+          source: lv.source || "direct",
+        });
+      }
+    }
+  }
+  if (Array.isArray(raw.recentViews)) {
+    const seen = new Set(recentVisitEvents.map(ev => `${ev.atMs}|${ev.productKey}|${ev.source}`));
+    for (const rv of raw.recentViews) {
+      if (!rv?.at || !Number.isFinite(rv.atMs)) continue;
+      if (nowMs - rv.atMs > 30 * 60 * 1000) continue;
+      const sig = `${rv.atMs}|${rv.productKey}|${rv.source}`;
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        recentVisitEvents.push({
+          at: rv.at,
+          atMs: rv.atMs,
+          productKey: rv.productKey || "__home__",
+          productName: rv.productName || "Boutique",
+          source: rv.source || "direct",
+        });
+      }
+    }
+    recentVisitEvents.sort((a, b) => b.atMs - a.atMs);
+  }
+  pruneLiveVisitors(nowMs);
   pruneOldBuckets();
 }
 
@@ -239,15 +293,27 @@ async function fetchCloudVisits(): Promise<{ state: PersistedVisitsState | null;
 }
 
 function buildSnapshot(): PersistedVisitsState {
+  pruneLiveVisitors(Date.now());
   pruneOldBuckets();
   const daysObj: Record<string, DailyVisitBucket> = {};
   for (const [k, v] of visitDays.entries()) {
     daysObj[k] = v;
   }
+  const liveVisitors: PersistedLiveVisitor[] = Array.from(recentActiveVisitors.entries()).map(
+    ([visitorHash, entry]) => ({
+      visitorHash,
+      lastSeenMs: entry.lastSeenMs,
+      productKey: entry.productKey,
+      productName: entry.productName,
+      source: entry.source,
+    })
+  );
   return {
     updatedAt: new Date().toISOString(),
     days: daysObj,
     productNames: { ...productNames },
+    liveVisitors,
+    recentViews: recentVisitEvents.slice(0, 20),
   };
 }
 
@@ -347,6 +413,7 @@ export async function recordSiteVisit(input: {
   path?: string;
   source?: VisitSource;
   visitorId?: string;
+  heartbeat?: boolean;
   ip?: string;
   userAgent?: string;
   at?: Date;
@@ -378,6 +445,29 @@ export async function recordSiteVisit(input: {
     slug: input.slug?.trim() || productNames[productKey]?.slug,
   };
 
+  const visitorHash = hashVisitorFingerprint({
+    visitorId: input.visitorId,
+    ip: input.ip,
+    userAgent: input.userAgent,
+    dateKey,
+  });
+
+  const source: VisitSource = input.source || "direct";
+  const nowMs = now.getTime();
+
+  // Heartbeat pings extend active live presence without inflating totalViews or hourly counters
+  if (input.heartbeat) {
+    recentActiveVisitors.set(visitorHash, {
+      lastSeenMs: nowMs,
+      productKey,
+      productName: displayName,
+      source,
+    });
+    pruneLiveVisitors(nowMs);
+    scheduleVisitsSave();
+    return { recorded: true, dateKey };
+  }
+
   let bucket = visitDays.get(dateKey);
   if (!bucket) {
     bucket = createEmptyDailyBucket(dateKey);
@@ -386,13 +476,6 @@ export async function recordSiteVisit(input: {
 
   bucket.totalViews += 1;
   bucket.hourly[hour] = (bucket.hourly[hour] ?? 0) + 1;
-
-  const visitorHash = hashVisitorFingerprint({
-    visitorId: input.visitorId,
-    ip: input.ip,
-    userAgent: input.userAgent,
-    dateKey,
-  });
 
   let siteUnique = dailyUniqueSiteSet.get(dateKey);
   if (!siteUnique) {
@@ -431,12 +514,10 @@ export async function recordSiteVisit(input: {
   }
   bucket.hourlyByProduct[productKey][hour] = (bucket.hourlyByProduct[productKey][hour] ?? 0) + 1;
 
-  const source: VisitSource = input.source || "direct";
   bucket.bySource = bucket.bySource || {};
   bucket.bySource[source] = (bucket.bySource[source] ?? 0) + 1;
 
   // Record live presence (active window 5 min)
-  const nowMs = now.getTime();
   recentActiveVisitors.set(visitorHash, {
     lastSeenMs: nowMs,
     productKey,
@@ -462,8 +543,10 @@ export async function getSiteVisitAnalytics(): Promise<VisitAnalyticsData> {
   const nowMs = now.getTime();
   pruneLiveVisitors(nowMs);
   const byProductLive: Record<string, number> = {};
+  let latestActiveMs = recentVisitEvents[0]?.atMs ?? 0;
   for (const entry of recentActiveVisitors.values()) {
     byProductLive[entry.productKey] = (byProductLive[entry.productKey] ?? 0) + 1;
+    if (entry.lastSeenMs > latestActiveMs) latestActiveMs = entry.lastSeenMs;
   }
   const days = Array.from(visitDays.values()).sort((a, b) => a.date.localeCompare(b.date));
   return {
@@ -475,6 +558,7 @@ export async function getSiteVisitAnalytics(): Promise<VisitAnalyticsData> {
       windowMinutes: 5,
       totalActive: recentActiveVisitors.size,
       byProduct: byProductLive,
+      lastActivityAt: latestActiveMs > 0 ? new Date(latestActiveMs).toISOString() : undefined,
       recentViews: recentVisitEvents.slice(0, 8).map(({ at, productKey, productName, source }) => ({
         at,
         productKey,

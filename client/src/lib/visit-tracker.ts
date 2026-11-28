@@ -1,8 +1,18 @@
 import type { VisitSource } from "@shared/siteVisits";
 
 const VISITOR_STORAGE_KEY = "ms_anon_visitor_id";
+const HEARTBEAT_INTERVAL_MS = 45_000;
 let lastTrackedSignature = "";
 let lastTrackedAt = 0;
+let activeVisitContext: {
+  productId: string;
+  productName: string;
+  slug: string;
+  path: string;
+  source: VisitSource;
+} | null = null;
+let heartbeatTimer: number | null = null;
+let lastHeartbeatSentAt = 0;
 
 function getAnonVisitorId(): string {
   try {
@@ -39,6 +49,49 @@ function detectTrafficSource(): VisitSource {
   }
 }
 
+function postVisitPayload(payload: Record<string, unknown>) {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  try {
+    void fetch("/api/analytics/visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Silent fallback when running in restricted tests or offline
+  }
+}
+
+function sendHeartbeatIfVisible() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (!activeVisitContext) return;
+  if (document.visibilityState !== "visible") return;
+  const currentPath = window.location?.pathname || activeVisitContext.path || "/";
+  if (currentPath.startsWith("/admin")) return;
+
+  const now = Date.now();
+  if (now - lastHeartbeatSentAt < 25_000) return;
+  lastHeartbeatSentAt = now;
+
+  postVisitPayload({
+    productId: activeVisitContext.productId,
+    productName: activeVisitContext.productName,
+    slug: activeVisitContext.slug,
+    path: currentPath,
+    source: activeVisitContext.source,
+    visitorId: getAnonVisitorId(),
+    heartbeat: true,
+  });
+}
+
+function ensureHeartbeatActive() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (heartbeatTimer !== null) return;
+  heartbeatTimer = window.setInterval(sendHeartbeatIfVisible, HEARTBEAT_INTERVAL_MS);
+  document.addEventListener("visibilitychange", sendHeartbeatIfVisible);
+}
+
 export function trackSiteVisit(params: {
   productId: string;
   productName: string;
@@ -50,6 +103,16 @@ export function trackSiteVisit(params: {
   if (currentPath.startsWith("/admin")) return;
   if (params.productName === "Vérification du pixel") return;
 
+  const source = detectTrafficSource();
+  activeVisitContext = {
+    productId: params.productId,
+    productName: params.productName,
+    slug: params.slug || "",
+    path: currentPath,
+    source,
+  };
+  ensureHeartbeatActive();
+
   const signature = `${currentPath}|${params.productId}`;
   const now = Date.now();
   if (signature === lastTrackedSignature && now - lastTrackedAt < 4000) {
@@ -57,23 +120,15 @@ export function trackSiteVisit(params: {
   }
   lastTrackedSignature = signature;
   lastTrackedAt = now;
+  lastHeartbeatSentAt = now;
 
-  try {
-    const body = JSON.stringify({
-      productId: params.productId,
-      productName: params.productName,
-      slug: params.slug || "",
-      path: currentPath,
-      source: detectTrafficSource(),
-      visitorId: getAnonVisitorId(),
-    });
-    void fetch("/api/analytics/visit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-      keepalive: true,
-    }).catch(() => {});
-  } catch {
-    // Silent fallback when running in restricted tests or offline
-  }
+  postVisitPayload({
+    productId: params.productId,
+    productName: params.productName,
+    slug: params.slug || "",
+    path: currentPath,
+    source,
+    visitorId: getAnonVisitorId(),
+    heartbeat: false,
+  });
 }

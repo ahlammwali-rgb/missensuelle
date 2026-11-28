@@ -66,6 +66,7 @@ async function startServer() {
         path: typeof body.path === "string" ? body.path.slice(0, 200) : "/",
         source,
         visitorId: typeof body.visitorId === "string" ? body.visitorId.slice(0, 64) : undefined,
+        heartbeat: body.heartbeat === true,
         ip,
         userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
       });
@@ -106,9 +107,14 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Webhook error" });
     }
   });
-  // tRPC API
+  // tRPC API (force no-store so live dashboard & visitor counts are never cached by mobile browsers/proxies)
   app.use(
     "/api/trpc",
+    (_req, res, next) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      next();
+    },
     createExpressMiddleware({
       router: appRouter,
       createContext,

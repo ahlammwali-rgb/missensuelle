@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlarmClock,
   AlertTriangle,
-  Archive,
   Bell,
   Calendar,
   CheckCircle2,
@@ -22,15 +21,11 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
-  Shuffle,
-  SlidersHorizontal,
   Sparkles,
   TrendingUp,
   UserCheck,
-  Users,
   XCircle,
 } from "lucide-react";
-import type { StaffMember } from "@shared/checkout";
 import { formatDZD, getCatalogProducts, type Order, type OrderStatus } from "@/lib/store-data";
 import { formatOrderDate, getOrderStats, parseOrderDate } from "@/lib/admin-orders";
 import type { VisitAnalyticsData } from "@shared/siteVisits";
@@ -71,15 +66,6 @@ type Props = {
   visitAnalyticsLoading?: boolean;
   visitAnalyticsFetching?: boolean;
   onRefreshVisits?: () => void;
-  isOwner?: boolean;
-  staffList?: StaffMember[];
-  staffFilter?: string;
-  setStaffFilter?: (value: string) => void;
-  autoDispatchEnabled?: boolean;
-  rouletteEnabled?: boolean;
-  onAssignOrders?: (dbIds: number[], staffId: string | null, mode?: "specific" | "round_robin") => Promise<void> | void;
-  onArchiveOrders?: (dbIds: number[]) => Promise<void> | void;
-  onOpenStaffSettings?: () => void;
 };
 
 const activeDashboardStatuses: OrderStatus[] = ["nouvelle", "confirmee", "reportee", "ne_repond_pas", "annulee"];
@@ -201,15 +187,6 @@ export function AdminDashboard({
   visitAnalyticsLoading,
   visitAnalyticsFetching,
   onRefreshVisits,
-  isOwner,
-  staffList,
-  staffFilter,
-  setStaffFilter,
-  autoDispatchEnabled,
-  rouletteEnabled,
-  onAssignOrders,
-  onArchiveOrders,
-  onOpenStaffSettings,
 }: Props) {
   const stats = useMemo(() => getOrderStats(orders), [orders]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -218,9 +195,6 @@ export function AdminDashboard({
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [kpiSlideIndex, setKpiSlideIndex] = useState<0 | 1>(0);
   const kpiSliderRef = React.useRef<HTMLDivElement | null>(null);
-  const [selectedOrderDbIds, setSelectedOrderDbIds] = useState<number[]>([]);
-  const [targetAssignKey, setTargetAssignKey] = useState<string>("round_robin");
-  const [isDispatchBusy, setIsDispatchBusy] = useState(false);
 
   const goToKpiSlide = (idx: 0 | 1) => {
     setKpiSlideIndex(idx);
@@ -262,23 +236,6 @@ export function AdminDashboard({
     }
     return { cancelledAmount, postponedAmount, nrpAmount, nrp1, nrp2, nrp3, duePostponed };
   }, [orders]);
-
-  const dispatchStats = useMemo(() => {
-    const byStaff = new Map<string, number>();
-    let unassigned = 0;
-    let roulette2 = 0;
-    for (const o of orders) {
-      if (!o.assignedToId) unassigned++;
-      else byStaff.set(o.assignedToId, (byStaff.get(o.assignedToId) || 0) + 1);
-      if (o.rouletteRound === 2) roulette2++;
-    }
-    return { byStaff, unassigned, roulette2 };
-  }, [orders]);
-
-  const selectedDbSet = useMemo(() => new Set(selectedOrderDbIds), [selectedOrderDbIds]);
-  const toggleSelectOrder = (dbId: number) => {
-    setSelectedOrderDbIds(prev => (prev.includes(dbId) ? prev.filter(id => id !== dbId) : [...prev, dbId]));
-  };
 
   const productImageByKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -371,60 +328,50 @@ export function AdminDashboard({
       {/* ===== SLIDER KPI CARDS GCOME (2 × 4 BLOCS) ===== */}
       <div className="gcome-kpi-slider-wrap">
         <div className="gcome-kpi-slider-bar">
-          <div className="gcome-kpi-slider-tabs" role="tablist" aria-label="Vues statistiques Dashboard">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={kpiSlideIndex === 0}
-              className={`gcome-kpi-slide-tab ${kpiSlideIndex === 0 ? "is-active" : ""}`}
-              onClick={() => goToKpiSlide(0)}
-            >
-              📊 Vue Globale (4)
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={kpiSlideIndex === 1}
-              className={`gcome-kpi-slide-tab ${kpiSlideIndex === 1 ? "is-active" : ""}`}
-              onClick={() => goToKpiSlide(1)}
-            >
-              🎯 Statuts Détaillés (4)
-            </button>
-          </div>
+          <span className="gcome-kpi-slider-label">Statistiques</span>
 
-          <div className="gcome-kpi-slider-nav">
-            <button
-              type="button"
-              className="gcome-kpi-arrow"
-              onClick={() => goToKpiSlide(0)}
-              disabled={kpiSlideIndex === 0}
-              aria-label="Voir les 4 blocs généraux"
-            >
-              <ChevronRight size={15} style={{ transform: "rotate(180deg)" }} />
-            </button>
-            <div className="gcome-kpi-dots" aria-hidden="true">
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <div className="gcome-kpi-slider-tabs" role="tablist" aria-label="Vues statistiques Dashboard">
               <button
                 type="button"
-                className={`gcome-kpi-dot ${kpiSlideIndex === 0 ? "is-active" : ""}`}
+                role="tab"
+                aria-selected={kpiSlideIndex === 0}
+                className={`gcome-kpi-slide-tab ${kpiSlideIndex === 0 ? "is-active" : ""}`}
                 onClick={() => goToKpiSlide(0)}
-                tabIndex={-1}
-              />
+              >
+                Général
+              </button>
               <button
                 type="button"
-                className={`gcome-kpi-dot ${kpiSlideIndex === 1 ? "is-active" : ""}`}
+                role="tab"
+                aria-selected={kpiSlideIndex === 1}
+                className={`gcome-kpi-slide-tab ${kpiSlideIndex === 1 ? "is-active" : ""}`}
                 onClick={() => goToKpiSlide(1)}
-                tabIndex={-1}
-              />
+              >
+                Par Statut
+              </button>
             </div>
-            <button
-              type="button"
-              className="gcome-kpi-arrow"
-              onClick={() => goToKpiSlide(1)}
-              disabled={kpiSlideIndex === 1}
-              aria-label="Slider vers les 4 blocs Confirmées, Annulées, NRP, Reportées"
-            >
-              <ChevronRight size={15} />
-            </button>
+
+            <div className="gcome-kpi-slider-nav">
+              <button
+                type="button"
+                className="gcome-kpi-arrow"
+                onClick={() => goToKpiSlide(0)}
+                disabled={kpiSlideIndex === 0}
+                aria-label="Voir les 4 blocs généraux"
+              >
+                <ChevronRight size={14} style={{ transform: "rotate(180deg)" }} />
+              </button>
+              <button
+                type="button"
+                className="gcome-kpi-arrow"
+                onClick={() => goToKpiSlide(1)}
+                disabled={kpiSlideIndex === 1}
+                aria-label="Slider vers les 4 blocs Confirmées, Annulées, NRP, Reportées"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -525,13 +472,13 @@ export function AdminDashboard({
               >
                 <div className="app-kpi-header">
                   <span className="app-kpi-icon-pill" style={{ background: "rgba(16,185,129,0.14)", color: "#059669" }}>
-                    <CheckCircle2 size={18} />
+                    <CheckCircle2 size={17} />
                   </span>
-                  <span className="app-kpi-title">Commandes Confirmées</span>
+                  <span className="app-kpi-title">Confirmées</span>
                 </div>
                 <div className="app-kpi-body">
                   <strong className="app-kpi-num">{statusCounts.confirmee}</strong>
-                  <span className="app-kpi-sub">{formatDZD(stats.confirmedAmount)} · Cliquer pour filtrer</span>
+                  <span className="app-kpi-sub">{formatDZD(stats.confirmedAmount)}</span>
                 </div>
                 <KpiSparkline
                   color="#10b981"
@@ -548,13 +495,13 @@ export function AdminDashboard({
               >
                 <div className="app-kpi-header">
                   <span className="app-kpi-icon-pill" style={{ background: "rgba(239,68,68,0.14)", color: "#dc2626" }}>
-                    <XCircle size={18} />
+                    <XCircle size={17} />
                   </span>
-                  <span className="app-kpi-title">Commandes Annulées</span>
+                  <span className="app-kpi-title">Annulées</span>
                 </div>
                 <div className="app-kpi-body">
                   <strong className="app-kpi-num">{statusCounts.annulee}</strong>
-                  <span className="app-kpi-sub">{formatDZD(detailedKpiStats.cancelledAmount)} · Cliquer pour filtrer</span>
+                  <span className="app-kpi-sub">{formatDZD(detailedKpiStats.cancelledAmount)}</span>
                 </div>
                 <KpiSparkline
                   color="#ef4444"
@@ -571,13 +518,13 @@ export function AdminDashboard({
               >
                 <div className="app-kpi-header">
                   <span className="app-kpi-icon-pill" style={{ background: "rgba(245,158,11,0.16)", color: "#d97706" }}>
-                    <PhoneOff size={18} />
+                    <PhoneOff size={17} />
                   </span>
-                  <span className="app-kpi-title">Ne Répond Pas (NRP)</span>
+                  <span className="app-kpi-title">Ne Répond Pas</span>
                 </div>
                 <div className="app-kpi-body">
                   <strong className="app-kpi-num">{statusCounts.ne_repond_pas}</strong>
-                  <span className="app-kpi-sub">
+                  <span className="app-kpi-sub gcome-kpi-nrp-mini-row">
                     NRP1: {detailedKpiStats.nrp1} · NRP2: {detailedKpiStats.nrp2} · NRP3: {detailedKpiStats.nrp3}
                   </span>
                 </div>
@@ -596,16 +543,16 @@ export function AdminDashboard({
               >
                 <div className="app-kpi-header">
                   <span className="app-kpi-icon-pill" style={{ background: "rgba(139,92,246,0.14)", color: "#7c3aed" }}>
-                    <Clock size={18} />
+                    <Clock size={17} />
                   </span>
-                  <span className="app-kpi-title">Commandes Reportées</span>
+                  <span className="app-kpi-title">Reportées</span>
                 </div>
                 <div className="app-kpi-body">
                   <strong className="app-kpi-num">{statusCounts.reportee}</strong>
                   <span className="app-kpi-sub">
                     {detailedKpiStats.duePostponed > 0
-                      ? `🚨 ${detailedKpiStats.duePostponed} rappel(s) dû(s) · ${formatDZD(detailedKpiStats.postponedAmount)}`
-                      : `${formatDZD(detailedKpiStats.postponedAmount)} · Cliquer pour filtrer`}
+                      ? `🚨 ${detailedKpiStats.duePostponed} rappel(s) · ${formatDZD(detailedKpiStats.postponedAmount)}`
+                      : formatDZD(detailedKpiStats.postponedAmount)}
                   </span>
                 </div>
                 <KpiSparkline
@@ -693,12 +640,6 @@ export function AdminDashboard({
             </p>
           )}
 
-          {heroBanner && (
-            <div className="gcome-mobile-hero-slot">
-              {heroBanner}
-            </div>
-          )}
-
           {/* Status Tabs Carousel */}
           <div className="app-status-carousel" role="tablist">
             <button
@@ -776,172 +717,6 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* Filtre Confirmateurs + Barre Dispatch / Archivage (Patron uniquement) */}
-          {isOwner && (
-            <>
-              {staffList && staffList.length > 0 && setStaffFilter && (
-                <div className="gcome-staff-filter-row" role="group" aria-label="Filtrer par confirmateur">
-                  <button
-                    type="button"
-                    className={`gcome-staff-chip ${!staffFilter || staffFilter === "all" ? "is-active" : ""}`}
-                    onClick={() => setStaffFilter("all")}
-                  >
-                    <Users size={13} />
-                    <span>Tous</span>
-                    <b>{orders.length}</b>
-                  </button>
-                  <button
-                    type="button"
-                    className={`gcome-staff-chip ${staffFilter === "unassigned" ? "is-active" : ""}`}
-                    onClick={() => setStaffFilter("unassigned")}
-                  >
-                    <span>🆕 Non assignées</span>
-                    <b>{dispatchStats.unassigned}</b>
-                  </button>
-                  {staffList.map(member => (
-                    <button
-                      key={member.id}
-                      type="button"
-                      className={`gcome-staff-chip ${staffFilter === member.id ? "is-active" : ""}`}
-                      onClick={() => setStaffFilter(member.id)}
-                    >
-                      <span
-                        className="gcome-staff-dot"
-                        style={{ background: member.avatarColor || "#8b5cf6" }}
-                      />
-                      <span>{member.name}</span>
-                      <b>{dispatchStats.byStaff.get(member.id) || 0}</b>
-                    </button>
-                  ))}
-                  {(dispatchStats.roulette2 > 0 || rouletteEnabled) && (
-                    <button
-                      type="button"
-                      className={`gcome-staff-chip ${staffFilter === "roulette2" ? "is-active" : ""}`}
-                      onClick={() => setStaffFilter("roulette2")}
-                    >
-                      <Shuffle size={12} />
-                      <span>Roulette Tour 2</span>
-                      <b>{dispatchStats.roulette2}</b>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {(visibleOrders.length > 0 || selectedOrderDbIds.length > 0) && (
-                <div className="gcome-bulk-dispatch-bar">
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <label className="gcome-check-all-label">
-                      <input
-                        type="checkbox"
-                        checked={
-                          visibleOrders.filter(o => Boolean(o.dbId)).length > 0 &&
-                          visibleOrders.filter(o => Boolean(o.dbId)).every(o => selectedDbSet.has(o.dbId!))
-                        }
-                        onChange={() => {
-                          const visIds = visibleOrders.map(o => o.dbId).filter((id): id is number => Boolean(id));
-                          const allChecked = visIds.length > 0 && visIds.every(id => selectedDbSet.has(id));
-                          setSelectedOrderDbIds(prev =>
-                            allChecked
-                              ? prev.filter(id => !visIds.includes(id))
-                              : Array.from(new Set([...prev, ...visIds]))
-                          );
-                        }}
-                      />
-                      <span>
-                        {selectedOrderDbIds.length > 0
-                          ? `${selectedOrderDbIds.length} sélectionnée(s)`
-                          : `Tout cocher (${visibleOrders.length})`}
-                      </span>
-                    </label>
-
-                    {onOpenStaffSettings && (
-                      <div className="gcome-auto-pills">
-                        <button
-                          type="button"
-                          className={`gcome-auto-status-pill ${autoDispatchEnabled ? "is-on" : ""}`}
-                          onClick={onOpenStaffSettings}
-                          title="Configurer l'Auto-Dispatch et la Roulette NRP dans Confirmateurs & Salaires"
-                        >
-                          <SlidersHorizontal size={11} style={{ marginRight: 4, verticalAlign: "text-bottom" }} />
-                          Auto-Dispatch {autoDispatchEnabled ? "ON" : "OFF"} · Roulette {rouletteEnabled ? "ON" : "OFF"}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {selectedOrderDbIds.length > 0 && (
-                    <div className="gcome-dispatch-controls">
-                      {onAssignOrders && staffList && staffList.length > 0 && (
-                        <>
-                          <select
-                            className="gcome-dispatch-select"
-                            value={targetAssignKey}
-                            onChange={e => setTargetAssignKey(e.target.value)}
-                            aria-label="Choisir le confirmateur cible"
-                          >
-                            <option value="round_robin">✨ Auto Round-Robin (Dispos)</option>
-                            {staffList.map(m => (
-                              <option key={m.id} value={m.id}>
-                                👤 {m.name}{!m.active ? " (Suspendu)" : m.availableForDispatch === false ? " (Pause)" : ""}
-                              </option>
-                            ))}
-                            <option value="__unassign__">— Retirer l'assignation —</option>
-                          </select>
-                          <button
-                            type="button"
-                            className="button button-gradient"
-                            style={{ height: 36, padding: "0 14px", fontSize: 12.5, fontWeight: 800, borderRadius: 10 }}
-                            disabled={isDispatchBusy}
-                            onClick={async () => {
-                              if (isDispatchBusy) return;
-                              setIsDispatchBusy(true);
-                              try {
-                                if (targetAssignKey === "round_robin") {
-                                  await onAssignOrders(selectedOrderDbIds, null, "round_robin");
-                                } else if (targetAssignKey === "__unassign__") {
-                                  await onAssignOrders(selectedOrderDbIds, null, "specific");
-                                } else {
-                                  await onAssignOrders(selectedOrderDbIds, targetAssignKey, "specific");
-                                }
-                                setSelectedOrderDbIds([]);
-                              } finally {
-                                setIsDispatchBusy(false);
-                              }
-                            }}
-                          >
-                            Dispatcher ({selectedOrderDbIds.length})
-                          </button>
-                        </>
-                      )}
-
-                      {onArchiveOrders && (
-                        <button
-                          type="button"
-                          className="button button-light"
-                          style={{ height: 36, padding: "0 12px", fontSize: 12.5, fontWeight: 800, borderRadius: 10 }}
-                          disabled={isDispatchBusy}
-                          onClick={async () => {
-                            if (isDispatchBusy) return;
-                            setIsDispatchBusy(true);
-                            try {
-                              await onArchiveOrders(selectedOrderDbIds);
-                              setSelectedOrderDbIds([]);
-                            } finally {
-                              setIsDispatchBusy(false);
-                            }
-                          }}
-                        >
-                          <Archive size={14} />
-                          <span>Archiver ({selectedOrderDbIds.length})</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
           {/* Orders Stream Cards */}
           <div className="app-orders-stream">
             {visibleOrders.map(order => {
@@ -956,25 +731,15 @@ export function AdminDashboard({
                 order.status === "reportee" &&
                 Boolean(order.postponedUntil) &&
                 new Date(order.postponedUntil!).getTime() <= Date.now();
-              const isSelected = Boolean(order.dbId && selectedDbSet.has(order.dbId));
 
               return (
                 <article
                   key={order.id}
-                  className={`app-order-card ${meta.cardClass} ${isNew ? "is-new-card" : ""} ${isSelected ? "is-selected" : ""}`}
+                  className={`app-order-card ${meta.cardClass} ${isNew ? "is-new-card" : ""}`}
                 >
                   {/* Top Bar: Dedicated Status Badge on Left + Date on Right */}
                   <div className="aoc-top">
                     <div className="aoc-status-badge-wrap" style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
-                      {isOwner && order.dbId && (
-                        <label className="gcome-order-checkbox-wrap" title="Sélectionner pour dispatch ou archivage">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelectOrder(order.dbId!)}
-                          />
-                        </label>
-                      )}
                       <span className={`aoc-status-pill ${meta.badgeClass}`}>
                         {isNew ? (
                           <span className="gcome-bolt-icon" aria-hidden="true">⚡</span>
@@ -999,33 +764,14 @@ export function AdminDashboard({
                           📦 Livrée ✅
                         </span>
                       )}
-                      {isOwner && staffList && staffList.length > 0 && order.dbId && onAssignOrders ? (
-                        <select
-                          className="gcome-inline-assign-select"
-                          value={order.assignedToId || ""}
-                          aria-label={`Assigner la commande ${order.id}`}
-                          onChange={e => {
-                            const nextId = e.target.value || null;
-                            void onAssignOrders([order.dbId!], nextId, "specific");
-                          }}
+                      {handlerName && (
+                        <span
+                          className="gcome-meta-badge gcome-meta-badge--indigo"
+                          title="Confirmateur en charge de cette commande"
                         >
-                          <option value="">👤 Non assignée</option>
-                          {staffList.map(m => (
-                            <option key={m.id} value={m.id}>
-                              👤 {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        handlerName && (
-                          <span
-                            className="gcome-meta-badge gcome-meta-badge--indigo"
-                            title="Confirmateur en charge de cette commande"
-                          >
-                            <UserCheck size={12} />
-                            <span>Suivi par : {handlerName}</span>
-                          </span>
-                        )
+                          <UserCheck size={12} />
+                          <span>Suivi par : {handlerName}</span>
+                        </span>
                       )}
                       {(order.callCount ?? 0) > 0 && (
                         <span
@@ -1368,28 +1114,15 @@ export function AdminDashboard({
                         <span>Annuler</span>
                       </button>
                     ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="aoc-btn aoc-btn-reopen"
-                          onClick={() => onUpdateStatus?.(order.id, "nouvelle")}
-                          title="Rétablir en nouvelle commande"
-                        >
-                          <RotateCcw size={14} />
-                          <span>Rétablir</span>
-                        </button>
-                        {isOwner && onArchiveOrders && order.dbId && (
-                          <button
-                            type="button"
-                            className="aoc-btn aoc-btn-cancel"
-                            onClick={() => void onArchiveOrders([order.dbId!])}
-                            title="Déplacer cette commande annulée vers les Archives"
-                          >
-                            <Archive size={14} />
-                            <span>Archiver</span>
-                          </button>
-                        )}
-                      </>
+                      <button
+                        type="button"
+                        className="aoc-btn aoc-btn-reopen"
+                        onClick={() => onUpdateStatus?.(order.id, "nouvelle")}
+                        title="Rétablir en nouvelle commande"
+                      >
+                        <RotateCcw size={14} />
+                        <span>Rétablir</span>
+                      </button>
                     )}
 
                     <button
@@ -1562,6 +1295,12 @@ export function AdminDashboard({
         {/* Sidebar Stocks / Quick Links */}
         <div className="app-stock-sidebar">{stockPanel}</div>
       </section>
+
+      {heroBanner && (
+        <div className="gcome-mobile-hero-slot gcome-bottom-hero-slot">
+          {heroBanner}
+        </div>
+      )}
     </div>
   );
 }

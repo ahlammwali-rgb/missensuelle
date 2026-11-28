@@ -394,4 +394,33 @@ describe("dispatch, confirmateurs isolation, roulette NRP 3, archives & live vis
 
     expect(summary.productRows.map(r => r.productKey)).toEqual(["p-007"]);
   });
+
+  it("keeps live visitor active via heartbeat without inflating totalViews", async () => {
+    const t0 = new Date();
+    await recordSiteVisit({
+      productId: "p-007",
+      productName: "Abaya Royal Emerald",
+      path: "/abaya",
+      source: "facebook",
+      visitorId: "hb-visitor-1",
+      userAgent: "Mozilla/5.0 iPhone",
+      at: t0,
+    });
+    await recordSiteVisit({
+      productId: "p-007",
+      productName: "Abaya Royal Emerald",
+      path: "/abaya",
+      source: "facebook",
+      visitorId: "hb-visitor-1",
+      userAgent: "Mozilla/5.0 iPhone",
+      heartbeat: true,
+      at: new Date(t0.getTime() + 45_000),
+    });
+
+    const analytics = await getSiteVisitAnalytics();
+    expect(analytics.days[0]?.totalViews).toBe(1);
+    expect(analytics.liveNow?.totalActive).toBe(1);
+    expect(analytics.liveNow?.byProduct["p-007"]).toBe(1);
+    expect(analytics.liveNow?.lastActivityAt).toBeDefined();
+  });
 });

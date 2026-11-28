@@ -13488,6 +13488,216 @@ html.dark .fin-callback-box {
   }
 }
 
+/* ==========================================================================
+   MOBILE DASHBOARD POLISH: ZERO CASCADE, 2x2 GLOBAL INDICATORS & UNIFIED KPI
+   ========================================================================== */
+.gcome-raw-top {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+}
+
+.gcome-raw-header-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.gcome-raw-header-line .gcome-raw-label-row {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin-bottom: 0;
+}
+
+.gcome-raw-header-line .gcome-raw-right {
+  flex-shrink: 0;
+}
+
+.gcome-raw-global-stats {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  width: 100% !important;
+  margin-top: 2px !important;
+}
+
+.gcome-global-stat-pill {
+  width: 100% !important;
+  min-width: 0 !important;
+  justify-content: space-between !important;
+  padding: 8px 11px !important;
+  border-radius: 14px !important;
+  background: rgba(248, 250, 252, 0.92);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+html.dark .gcome-global-stat-pill,
+.dark .gcome-global-stat-pill {
+  background: rgba(30, 41, 59, 0.85);
+}
+
+.gcome-gs-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gcome-gs-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.gcome-global-stat-pill strong {
+  font-size: 14px !important;
+  font-weight: 900 !important;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .gcome-raw-visits {
+    background: var(--app-surface, #ffffff) !important;
+    border: 1px solid var(--app-border, rgba(139, 92, 246, 0.14)) !important;
+    border-radius: 22px !important;
+    padding: 12px 0 10px !important;
+    margin: 0 0 14px !important;
+    box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.16) !important;
+  }
+
+  html.dark .gcome-raw-visits,
+  .dark .gcome-raw-visits {
+    background: rgba(15, 23, 42, 0.72) !important;
+    border-color: rgba(139, 92, 246, 0.24) !important;
+  }
+
+  .gcome-raw-top,
+  .gcome-raw-dates,
+  .gcome-raw-products,
+  .gcome-chart-swipe-bar {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .gcome-raw-period-txt {
+    display: none;
+  }
+
+  .gcome-raw-global-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+
+  .gcome-global-stat-pill {
+    padding: 8px 10px !important;
+    min-height: 38px;
+  }
+
+  .gcome-chart-swipe-bar {
+    gap: 4px !important;
+    padding-top: 6px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .gcome-chart-mode-dots {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+  }
+
+  .gcome-live-products-drawer {
+    margin: 8px 12px 2px !important;
+  }
+
+  /* Unified KPI Slider Header & Cards on Mobile */
+  .gcome-kpi-slider-wrap {
+    margin-bottom: 16px !important;
+  }
+
+  .gcome-kpi-slider-bar {
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .gcome-kpi-slider-label {
+    font-size: 11px !important;
+    letter-spacing: 0.05em;
+  }
+
+  .gcome-kpi-slider-tabs {
+    padding: 3px !important;
+    gap: 2px !important;
+  }
+
+  .gcome-kpi-slide-tab {
+    padding: 5px 10px !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+
+  .gcome-kpi-arrow {
+    width: 26px !important;
+    height: 26px !important;
+  }
+
+  .gcome-shell .app-kpi-card {
+    padding: 11px 11px 34px !important;
+    min-height: 124px !important;
+    height: 124px !important;
+  }
+
+  .gcome-shell .app-kpi-title {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+  }
+
+  .gcome-shell .app-kpi-sub {
+    font-size: 10px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 100% !important;
+  }
+
+  /* Filter Bar: Period selector spans cleanly with search box */
+  .gcome-shell .app-period-select {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+
+  .gcome-shell .app-period-select select {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+  }
+}
+
+.gcome-kpi-nrp-mini-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--app-muted, #64748b);
+}
+
+.gcome-kpi-slider-label {
+  font-size: 11.5px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--app-muted, #64748b);
+}
+
+.gcome-bottom-hero-slot {
+  margin-top: 16px;
+}
+
+
 
 
 

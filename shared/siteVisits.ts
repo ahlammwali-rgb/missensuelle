@@ -25,6 +25,7 @@ export type LiveVisitorSummary = {
   windowMinutes: number;
   totalActive: number;
   byProduct: Record<string, number>;
+  lastActivityAt?: string;
   recentViews: Array<{
     at: string;
     productKey: string;
