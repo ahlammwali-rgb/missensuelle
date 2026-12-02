@@ -2397,6 +2397,21 @@ const LANDING_TEMPLATES: {
     hasPackOffer: false,
   },
   {
+    id: "sport",
+    title: "Template · Ensemble Sport Chic 1+1",
+    subtitle: "Landing mobile RTL bordeaux #7c0f2e avec variantes photo Hero & offre 1+1",
+    inspiredBy: "Modèle Ensemble Sport Chic (طقم رياضي نسائي)",
+    previewImage: "/images/sport/hero-sport.jpg",
+    accentColor: "#7c0f2e",
+    bgGradient: "linear-gradient(135deg, #f5eef1 0%, #f8d878 100%)",
+    features: [
+      "Bannière promo 1 acheté = 1 offerte (7 600 DA au lieu de 9 000 DA)",
+      "Sélecteur visuel 2 couleurs issu du Hero (Noir & Bordeaux)",
+      "Formulaire 58 wilayas/communes + Domicile/Stopdesk + Pixels + Paniers abandonnés",
+    ],
+    hasPackOffer: true,
+  },
+  {
     id: "standard",
     title: "Template 5 · Fiche Boutique Classique",
     subtitle: "Page produit e-commerce standard bilingue FR / AR",
@@ -2423,6 +2438,7 @@ function resolveProductTemplate(product: Product): LandingTemplateId {
   if (product.id === "p-010" || product.slug === "badil-microblading") return "badil";
   if (product.id === "p-011" || product.slug === "pyjama-ete") return "pyjama";
   if (product.id === "p-012" || product.slug === "petit-meche") return "petit-meche";
+  if (product.id === "p-013" || product.slug === "ensemble-sport-femme") return "sport";
   return "standard";
 }
 
@@ -2476,9 +2492,9 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
       accent: tpl.accentColor,
       category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : "mode",
       categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" ? "Pyjamas & Détente" : "Mode femme",
-      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" ? 7600 : templateId === "abaya" ? 7500 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
-      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" ? 9000 : templateId === "abaya" ? 14000 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
-      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
+      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" || templateId === "sport" ? 7600 : templateId === "abaya" ? 7500 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
+      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
+      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "sport" ? 7600 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
     });
     setCreatorMode("manual");
   };
@@ -5477,7 +5493,13 @@ function CreateOrderModal({
       setProductName(found.name);
       const nextColors = getColorsForProduct(found);
       const nextDefSize = getDefaultSizeForProduct(found);
-      const nextQty = found.id === "p-005" || found.landingTemplate === "extensions" ? 2 : 1;
+      const nextQty =
+        found.id === "p-005" ||
+        found.landingTemplate === "extensions" ||
+        found.id === "p-013" ||
+        found.landingTemplate === "sport"
+          ? 2
+          : 1;
       setQuantity(nextQty);
       setVariants([
         { color: nextColors[0] || "Noir", size: nextDefSize },
@@ -5768,7 +5790,7 @@ function CreateOrderModal({
                   {[1, 2, 3, 4, 5, 6].map(qty => {
                     const goods = computeProductGoodsPrice(selectedCatalogProduct, qty);
                     let label = `${qty} pièce${qty > 1 ? "s" : ""} — ${formatDZD(goods)}`;
-                    if ((productId === "p-005" || selectedCatalogProduct?.landingTemplate === "extensions") && qty === 2) {
+                    if ((productId === "p-005" || selectedCatalogProduct?.landingTemplate === "extensions" || productId === "p-013" || selectedCatalogProduct?.landingTemplate === "sport") && qty === 2) {
                       label = `2 pièces (Offre 1+1 Gratuite = ${formatDZD(goods)} 🎁)`;
                     } else if ((productId === "p-008" || selectedCatalogProduct?.packPrice) && qty === 2) {
                       label = `2 pièces (Pack Duo = ${formatDZD(goods)} 🔥)`;

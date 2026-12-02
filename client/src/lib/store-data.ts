@@ -4,7 +4,7 @@ import { replaceAnnotatedAbayaPhotos } from "./abaya-gallery";
 
 export type CategoryId = "mode" | "vestes" | "beaute" | "lentilles" | "extensions";
 
-export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "petit-meche" | "standard";
+export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "petit-meche" | "sport" | "standard";
 
 export type ProductVariantImage = {
   name: string;
@@ -467,6 +467,41 @@ export const products: Product[] = [
     accent: "#7d0c2a",
     stock: 50,
   },
+  {
+    id: "p-013",
+    slug: "ensemble-sport-femme",
+    name: "Ensemble Sport Chic 1+1",
+    category: "mode",
+    categoryLabel: "Mode femme",
+    price: 7600,
+    oldPrice: 9000,
+    packPrice: 7600,
+    landingTemplate: "sport",
+    badge: "1 acheté = 1 offerte",
+    description: "Ensemble sport chic femme 2 pièces col polo à boutons avec bandes blanches contrastées, pantalon fluide coupe large. Offre exclusive 1 acheté = 1 offerte.",
+    details: [
+      "عرض خاص: اشتري طقماً واحصلي على الثاني هدية مجاناً (1 acheté = 1 offerte)",
+      "متوفر بلونين أنيقين: أسود و أحمر بوردو مع أشرطة بيضاء عصرية",
+      "قماش مريح وناعم بمقاس مرن يناسب جميع الأجسام",
+      "توصيل سريع إلى 58 ولاية مع الدفع عند الاستلام",
+    ],
+    colors: ["أسود", "أحمر بوردو"],
+    variantImages: [
+      { name: "أسود", image: "/images/sport/variant-noir.jpg" },
+      { name: "أحمر بوردو", image: "/images/sport/variant-bordeaux.jpg" },
+    ],
+    image: "/images/sport/hero-sport.jpg",
+    gallery: [
+      "/images/sport/hero-sport.jpg",
+      "/images/sport/variant-bordeaux.jpg",
+      "/images/sport/variant-noir.jpg",
+    ],
+    arName: "طقم رياضي نسائي",
+    arCategoryLabel: "ملابس نسائية",
+    arDescription: "طقم رياضي نسائي بأناقة وراحة مع عرض اشتري واحدة والثانية هدية بلونين: أسود و أحمر بوردو.",
+    accent: "#7c0f2e",
+    stock: 60,
+  },
 ];
 
 export const wilayas = [
@@ -626,7 +661,8 @@ export function getCatalogProducts(): Product[] {
           product.id === "p-009" ||
           product.id === "p-010" ||
           product.id === "p-011" ||
-          product.id === "p-012") &&
+          product.id === "p-012" ||
+          product.id === "p-013") &&
         !savedIds.has(product.id),
     );
     if (missingBuiltIns.length || colorsChanged) {

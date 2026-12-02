@@ -88,8 +88,12 @@ function sendHeartbeatIfVisible() {
 function ensureHeartbeatActive() {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   if (heartbeatTimer !== null) return;
-  heartbeatTimer = window.setInterval(sendHeartbeatIfVisible, HEARTBEAT_INTERVAL_MS);
-  document.addEventListener("visibilitychange", sendHeartbeatIfVisible);
+  if (typeof window.setInterval === "function") {
+    heartbeatTimer = window.setInterval(sendHeartbeatIfVisible, HEARTBEAT_INTERVAL_MS);
+  }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", sendHeartbeatIfVisible);
+  }
 }
 
 export function trackSiteVisit(params: {

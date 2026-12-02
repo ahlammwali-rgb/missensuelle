@@ -219,6 +219,9 @@ export async function importGoogleSheetToOrders(
     } else if (prodLower.includes("pyjama") || prodLower.includes("بيجام") || prodLower.includes("p-011")) {
       productId = "p-011";
       if (!idxProd || !row[idxProd]) product = "Pyjama Été Sensuelle";
+    } else if (prodLower.includes("sport") || prodLower.includes("survet") || prodLower.includes("رياضي") || prodLower.includes("طقم") || prodLower.includes("bershka") || prodLower.includes("p-013")) {
+      productId = "p-013";
+      if (!idxProd || !row[idxProd]) product = "Ensemble Sport Chic 1+1";
     }
 
     const newOrder: CheckoutOrder = {
