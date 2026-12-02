@@ -470,19 +470,18 @@ export const products: Product[] = [
   {
     id: "p-013",
     slug: "ensemble-sport-femme",
-    name: "Ensemble Sport Chic 1+1",
+    name: "Ensemble Sport Chic",
     category: "mode",
     categoryLabel: "Mode femme",
     price: 7600,
     oldPrice: 9000,
-    packPrice: 7600,
     landingTemplate: "sport",
-    badge: "1 acheté = 1 offerte",
-    description: "Ensemble sport chic femme 2 pièces col polo à boutons avec bandes blanches contrastées, pantalon fluide coupe large. Offre exclusive 1 acheté = 1 offerte.",
+    badge: "عرض خاص",
+    description: "Ensemble sport chic femme 2 pièces col polo à boutons avec bandes blanches contrastées et pantalon fluide coupe large.",
     details: [
-      "عرض خاص: اشتري طقماً واحصلي على الثاني هدية مجاناً (1 acheté = 1 offerte)",
-      "متوفر بلونين أنيقين: أسود و أحمر بوردو مع أشرطة بيضاء عصرية",
-      "قماش مريح وناعم بمقاس مرن يناسب جميع الأجسام",
+      "طقم رياضي أنيق من قطعتين بتصميم عصري مع أشرطة بيضاء جانبية",
+      "متوفر بلونين أنيقين: أسود و أحمر بوردو",
+      "قماش مريح وناعم بمقاس يناسب جميع الأجسام",
       "توصيل سريع إلى 58 ولاية مع الدفع عند الاستلام",
     ],
     colors: ["أسود", "أحمر بوردو"],
@@ -498,7 +497,7 @@ export const products: Product[] = [
     ],
     arName: "طقم رياضي نسائي",
     arCategoryLabel: "ملابس نسائية",
-    arDescription: "طقم رياضي نسائي بأناقة وراحة مع عرض اشتري واحدة والثانية هدية بلونين: أسود و أحمر بوردو.",
+    arDescription: "طقم رياضي نسائي بأناقة وراحة بتصميم عصري متوفر بلونين: أسود و أحمر بوردو.",
     accent: "#7c0f2e",
     stock: 60,
   },
@@ -637,6 +636,13 @@ export function getCatalogProducts(): Product[] {
             variantImages: canonicalPetitMeche.variantImages,
             gallery: canonicalPetitMeche.gallery,
           };
+        }
+      }
+      if (product.id === "p-013") {
+        const canonicalSport = products.find(item => item.id === "p-013");
+        if (canonicalSport && (product.packPrice || product.oldPrice !== 9000 || product.name.includes("1+1") || product.badge?.includes("1 offerte"))) {
+          colorsChanged = true;
+          return { ...canonicalSport };
         }
       }
       if (product.id !== "p-007") return product;

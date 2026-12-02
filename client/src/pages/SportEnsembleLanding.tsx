@@ -1,5 +1,5 @@
 import React, { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Home, MapPin, Phone, ShieldCheck, ShoppingBag, Sparkles, Store, Truck, User } from "lucide-react";
+import { Home, MapPin, Phone, ShoppingBag, User } from "lucide-react";
 import { abayaCommunesByWilaya } from "@/lib/abaya-communes";
 import { loadRealOrders, saveRealOrders } from "@/lib/admin-orders";
 import { getProduct, type Product } from "@/lib/store-data";
@@ -116,9 +116,9 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
   const activeProduct = product ?? getProduct("ensemble-sport-femme");
   const cfg = activeProduct?.landingConfig;
   const productId = activeProduct?.id || "p-013";
-  const promoPrice = Number(activeProduct?.price) || 7600;
+  const unitPrice = Number(activeProduct?.price) || 7600;
   const oldPrice = Number(activeProduct?.oldPrice) || 9000;
-  const productTitle = activeProduct?.name || "Ensemble Sport Chic 1+1";
+  const productTitle = activeProduct?.name || "Ensemble Sport Chic";
   const arTitle = activeProduct?.arName || "طقم رياضي نسائي";
   const heroImage = activeProduct?.image || "/images/sport/hero-sport.jpg";
 
@@ -149,7 +149,8 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
     return DEFAULT_SPORT_VARIANTS.map(v => ({ ...v }));
   }, [activeProduct?.variantImages, cfg?.colorSwatches, heroImage]);
 
-  const [selectedColors, setSelectedColors] = useState<string[]>([]);
+  const [selectedColor, setSelectedColor] = useState<string>("");
+  const [quantity, setQuantity] = useState<number>(1);
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
   const [wilaya, setWilaya] = useState("");
@@ -161,7 +162,8 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
   const [submittedOrder, setSubmittedOrder] = useState<{
     orderNumber: string;
     total: number;
-    colors: string;
+    color: string;
+    quantity: number;
     wilaya: string;
     commune: string;
     delivery: "home" | "office";
@@ -176,18 +178,13 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
   const communes = useMemo(() => getCommunesForWilaya(wilaya), [wilaya]);
   const resolvedCommune = communeChoice === "__o" ? customCommune.trim() : communeChoice.trim();
 
-  const colorsSummary = useMemo(() => {
-    if (selectedColors.length === 0) return "";
-    if (selectedColors.length === 1) return `${selectedColors[0]} (×2 · 1 acheté = 1 offerte)`;
-    return `${selectedColors[0]} + ${selectedColors[1]}`;
-  }, [selectedColors]);
-
   const orderNote = useMemo(() => {
-    const parts = ["العرض: 1 acheté = 1 offerte (قطعتان)"];
-    if (colorsSummary) parts.push(`الألوان: ${colorsSummary}`);
-    parts.push("المقاس: مقاس موحد لجميع الأجسام (Standard)");
+    const parts: string[] = [];
+    if (selectedColor) parts.push(`اللون: ${selectedColor}`);
+    parts.push(`الكمية: ${quantity}`);
+    parts.push("المقاس: مقاس لجميع الأجسام (Standard)");
     return parts.join(" | ");
-  }, [colorsSummary]);
+  }, [selectedColor, quantity]);
 
   const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
     retry: false,
@@ -206,7 +203,8 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
   }, [ratesQuery.data?.rates, wilaya, productId]);
 
   const activeShippingFee = delivery === "office" ? officeShippingFee : homeShippingFee;
-  const estimatedTotal = promoPrice + activeShippingFee;
+  const subtotal = unitPrice * quantity;
+  const estimatedTotal = subtotal + activeShippingFee;
 
   const checkout = useCheckoutDraft({
     formRef,
@@ -214,12 +212,12 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
     getItems: () => [
       {
         productId,
-        quantity: 2,
-        color: colorsSummary || `${colorOptions[0]?.value || "أسود"} (×2 · 1 acheté = 1 offerte)`,
+        quantity,
+        color: selectedColor || colorOptions[0]?.value || "أسود",
         size: "Standard",
       },
     ],
-    watchKey: `${colorsSummary}|${customer}|${phone}|${wilaya}|${resolvedCommune}|${delivery}`,
+    watchKey: `${selectedColor}|${quantity}|${customer}|${phone}|${wilaya}|${resolvedCommune}|${delivery}`,
   });
 
   useEffect(() => {
@@ -239,7 +237,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
       content_id: productId,
       content_ids: [productId],
       content_name: productTitle,
-      value: promoPrice,
+      value: unitPrice,
       currency: "DZD",
       source_page: "sport-landing",
     });
@@ -248,7 +246,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
       document.title = prevTitle;
       document.body.classList.remove("sp-experience");
     };
-  }, [arTitle, productId, productTitle, promoPrice]);
+  }, [arTitle, productId, productTitle, unitPrice]);
 
   useEffect(() => {
     if (submittedOrder) {
@@ -278,34 +276,26 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
       content_name: productTitle,
       value: estimatedTotal,
       currency: "DZD",
-      num_items: 2,
+      num_items: quantity,
       source_page: "sport-landing",
     });
   }
 
-  function handleColorToggle(colorValue: string) {
+  function handleColorSelect(colorValue: string) {
     ensureInitiateCheckout();
     if (error) setError("");
-    const exists = selectedColors.includes(colorValue);
-    let nextColors: string[];
-    if (exists) {
-      nextColors = selectedColors.filter(c => c !== colorValue);
-    } else if (selectedColors.length >= 2) {
-      nextColors = [...selectedColors.slice(1), colorValue];
-    } else {
-      nextColors = [...selectedColors, colorValue];
-    }
-    setSelectedColors(nextColors);
-    if (!exists) {
+    const nextColor = selectedColor === colorValue ? "" : colorValue;
+    setSelectedColor(nextColor);
+    if (nextColor) {
       trackPixelEvent("AddToCart", {
         content_type: "product",
         content_id: productId,
         content_ids: [productId],
-        content_name: `${productTitle} - ${colorValue}`,
-        value: promoPrice,
+        content_name: `${productTitle} - ${nextColor}`,
+        value: subtotal,
         currency: "DZD",
-        num_items: 2,
-        color: colorValue,
+        num_items: quantity,
+        color: nextColor,
         source_page: "sport-landing",
       });
     }
@@ -348,20 +338,20 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
     ev.preventDefault();
     if (checkout.pending || submittedOrder) return;
 
-    if (selectedColors.length === 0) {
-      setError("المرجو اختيار اللون أولاً");
+    if (!selectedColor) {
+      setError("المرجو اختيار اللون");
       return;
     }
 
     const trimmedName = customer.trim();
     if (!trimmedName || !wilaya || !resolvedCommune) {
-      setError("المرجو ملء جميع الخانات (الاسم، الولاية والبلدية)");
+      setError("المرجو ملء جميع الخانات");
       return;
     }
 
     const normalizedPhone = normalizeDzPhone(phone);
     if (!isValidDzPhone(normalizedPhone)) {
-      setError("رقم الهاتف غير صحيح (يجب أن يبدأ بـ 05 أو 06 أو 07)");
+      setError("رقم الهاتف غير صحيح");
       return;
     }
 
@@ -398,10 +388,10 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
           customer: trimmedName,
           phone: normalizedPhone,
           productId,
-          product: `${productTitle} × 2`,
-          quantity: 2,
+          product: `${productTitle} × ${quantity}`,
+          quantity,
           total: finalTotal,
-          color: colorsSummary,
+          color: selectedColor,
           size: "Standard",
           delivery,
           wilaya,
@@ -425,10 +415,10 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
       currency: "DZD",
       order_id: result.orderNumber,
       event_id: `purchase_${result.orderNumber}`,
-      num_items: 2,
+      num_items: quantity,
       phone: normalizedPhone,
       customer: trimmedName,
-      color: colorsSummary,
+      color: selectedColor,
       wilaya,
       commune: resolvedCommune,
       source_page: "sport-landing",
@@ -437,35 +427,32 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
     setSubmittedOrder({
       orderNumber: result.orderNumber,
       total: finalTotal,
-      colors: colorsSummary,
+      color: selectedColor,
+      quantity,
       wilaya,
       commune: resolvedCommune,
       delivery,
     });
   }
 
-  const savings = Math.max(0, oldPrice - promoPrice);
-
   return (
     <div className="sp-page" dir="rtl" lang="ar">
       <div className="sp-app">
         <header className="sp-top">
-          <div className="sp-logo" aria-hidden="true">
-            <Sparkles size={20} />
-          </div>
+          <div className="sp-logo" aria-hidden="true">👖</div>
           <div className="sp-brand">
             <h1>{arTitle}</h1>
-            <small>بأناقة وراحة · 1 acheté = 1 offerte</small>
+            <small>بأناقة وراحة</small>
           </div>
-          <span className="sp-top-price">{formatPrice(promoPrice)}</span>
+          <span className="sp-top-price">{formatPrice(unitPrice)}</span>
           <button
             type="button"
             className="sp-ib"
-            aria-label="الذهاب إلى استمارة الطلب"
+            aria-label="الطلب"
             onClick={() => scrollToOrder(true)}
           >
-            <ShoppingBag size={20} />
-            {selectedColors.length > 0 && <span className="sp-bdg">{selectedColors.length}</span>}
+            🛒
+            {selectedColor && <span className="sp-bdg">{quantity}</span>}
           </button>
         </header>
 
@@ -479,41 +466,26 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
           />
         </div>
 
-        <section className="sp-price-banner" aria-label="عرض الترويج">
-          <div className="sp-pb-info">
-            <span className="sp-pb-tag">🔥 عرض خاص · 1 acheté = 1 offerte</span>
-            <span className="sp-pb-sub">اشتري طقماً واحصلي على الثاني هدية مجاناً 🎁</span>
-          </div>
-          <div className="sp-pb-nums">
-            <b>{formatPrice(promoPrice)}</b>
-            <div className="sp-pb-nums-row">
-              {oldPrice > promoPrice && <s>{formatPrice(oldPrice)}</s>}
-              {savings > 0 && <span className="sp-save-pill">وفّري {formatPrice(savings)}</span>}
-            </div>
-          </div>
-        </section>
-
         <section className="sp-card" aria-label="اختاري اللون">
           <div className="sp-ch">
-            <h2>اختاري اللون (صور حقيقية)</h2>
+            <h2>اختاري اللون</h2>
             <span>{colorOptions.length} ألوان</span>
           </div>
           <div className="sp-vg">
-            {colorOptions.map((c, idx) => {
-              const selectedIdx = selectedColors.indexOf(c.value);
-              const checked = selectedIdx > -1;
+            {colorOptions.map(c => {
+              const checked = selectedColor === c.value;
               return (
                 <button
                   key={c.value}
                   type="button"
                   aria-pressed={checked}
                   className={`sp-v${checked ? " on" : ""}`}
-                  onClick={() => handleColorToggle(c.value)}
+                  onClick={() => handleColorSelect(c.value)}
                 >
                   <div className="sp-ph">
                     <img
                       src={c.image}
-                      alt={`${arTitle} - ${c.value}`}
+                      alt={c.value}
                       loading="eager"
                       decoding="async"
                     />
@@ -523,167 +495,158 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
                       </span>
                     )}
                   </div>
-                  <b className="sp-v-label">
+                  <b>
                     <i className="sp-dt" style={{ background: c.hex }} />
                     {c.value}
                   </b>
-                  <span className="sp-v-slot">
-                    {checked
-                      ? selectedColors.length === 1
-                        ? "قطعتان بنفس اللون 🎁"
-                        : idx === 0 && selectedIdx === 0
-                          ? "القطعة 1 ✓"
-                          : "القطعة 2 🎁"
-                      : "اضغطي للاختيار"}
-                  </span>
                 </button>
               );
             })}
           </div>
-          <div className="sp-hint">
-            <span>
-              {selectedColors.length === 0
-                ? "اختاري لوناً واحداً (تحصلين على قطعتين) أو لونين معاً 🎁"
-                : `اختيارك الحالي: ${colorsSummary}`}
-            </span>
+          <p className="sp-hint">
+            {selectedColor
+              ? `اللون المختار: ${selectedColor}`
+              : "اضغطي على الصورة لاختيار اللون المفضل لديك"}
+          </p>
+        </section>
+
+        <section className="sp-card" aria-label="تفاصيل العرض والطقم">
+          <div className="sp-offer">
+            <div className="sp-offer-main">
+              <span className="sp-offer-ico">🔥</span>
+              <div>
+                <span className="sp-offer-tag">عرض خاص</span>
+                <small>{arTitle} بأناقة وراحة</small>
+              </div>
+            </div>
+            <div className="sp-offer-price">
+              <b>{formatPrice(unitPrice)}</b>
+              {oldPrice > unitPrice && <s>{formatPrice(oldPrice)}</s>}
+            </div>
+          </div>
+
+          <div className="sp-hero-pills">
+            <div className="sp-hero-pill">
+              <i>✓</i>
+              <span>قماش مريح</span>
+            </div>
+            <div className="sp-hero-pill">
+              <i>✓</i>
+              <span>مقاس لجميع الأجسام</span>
+            </div>
+            <div className="sp-hero-pill">
+              <i>✓</i>
+              <span>ألوان عصرية</span>
+            </div>
           </div>
         </section>
 
-        <section className="sp-card" aria-label="مميزات العرض">
-          <div className="sp-offer-box">
-            <div className="sp-offer-ico">🔥</div>
-            <div>
-              <b>1 acheté = 1 offerte · {formatPrice(promoPrice)} فقط</b>
-              <small>تحصلين على طقمين كاملين بنفس السعر بدلاً من {formatPrice(oldPrice)}</small>
-            </div>
-          </div>
-          <div className="sp-stock-line">
-            <div className="sp-stock-head">
-              <span>الكمية المتوفرة في العرض</span>
-              <b>متبقي 14 طقماً فقط</b>
-            </div>
-            <div className="sp-stock-track">
-              <div className="sp-stock-fill" />
-            </div>
-          </div>
-        </section>
-
-        <section className="sp-card" aria-label="مميزات الطقم والخدمة">
+        <section className="sp-card" aria-label="مميزات التوصيل">
           <div className="sp-tg">
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><Sparkles size={18} /></div>
-              قماش ناعم ومريح
+            <div>
+              <em>🚚</em>
+              التوصيل لكل الولايات
             </div>
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><Check size={18} /></div>
-              مقاس لجميع الأجسام
-            </div>
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><Truck size={18} /></div>
-              توصيل 58 ولاية
-            </div>
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><ShieldCheck size={18} /></div>
+            <div>
+              <em>💵</em>
               الدفع عند الاستلام
             </div>
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><Phone size={18} /></div>
-              تأكيد هاتفي مجاني
-            </div>
-            <div className="sp-tg-item">
-              <div className="sp-tg-ico"><ShoppingBag size={18} /></div>
-              قطعة + الثانية هدية
+            <div>
+              <em>☎️</em>
+              تأكيد الطلب بالهاتف
             </div>
           </div>
         </section>
 
-        <section className="sp-card" aria-label="آراء زبوناتنا">
-          <div className="sp-ch">
-            <h2>آراء زبوناتنا ⭐ 4.9/5</h2>
-            <span>طلبات موثقة</span>
-          </div>
-          <div className="sp-reviews">
-            <div className="sp-rev">
-              <div className="sp-rev-top">
-                <b>نسرين · الجزائر العاصمة</b>
-                <span className="sp-rev-stars">★★★★★</span>
-              </div>
-              <p>القماش بزاف طري واللبسة تجي شابة بزاف، ديت الأسود والبوردو في زوج العرض هايل!</p>
-            </div>
-            <div className="sp-rev">
-              <div className="sp-rev-top">
-                <b>مريم · وهران</b>
-                <span className="sp-rev-stars">★★★★★</span>
-              </div>
-              <p>وصلني في يومين للدار، التاي مضبوط ويريح بزاف فالخرجة ولا للدار. يعطيكم الصحة.</p>
-            </div>
-            <div className="sp-rev">
-              <div className="sp-rev-top">
-                <b>أمينة · قسنطينة</b>
-                <span className="sp-rev-stars">★★★★★</span>
-              </div>
-              <p>أحسن عرض شفتو 7600 للزوج يعني الواحد يطيح رخيص بزاف مقارنة بالكاليتي.</p>
-            </div>
-          </div>
-        </section>
-
-        <section className="sp-form-card" id="sport-order-form" ref={formCardRef} aria-label="استمارة الطلب">
+        <section className="sp-card sp-form-card" id="sport-order-form" ref={formCardRef} aria-label="استمارة الطلب">
           {submittedOrder ? (
             <div className="sp-ok">
               <div className="sp-ok-ico">✓</div>
-              <h3>شكراً لك! تم استلام طلبك بنجاح</h3>
-              <p>سيتصل بك فريق التأكيد خلال دقائق لتأكيد الطلب وإرساله إلى ولايتك.</p>
+              <h3>شكرا لك! تم استلام طلبك</h3>
+              <p>سنتصل بك قريبا لتأكيد الطلب.</p>
               <div className="sp-ok-ticket">
                 <div><strong>رقم الطلب:</strong> {submittedOrder.orderNumber}</div>
-                <div><strong>العرض:</strong> {arTitle} (1 acheté = 1 offerte)</div>
-                <div><strong>الألوان المختارة:</strong> {submittedOrder.colors}</div>
+                <div><strong>اللون والكمية:</strong> {submittedOrder.color} × {submittedOrder.quantity}</div>
                 <div><strong>الولاية والبلدية:</strong> {submittedOrder.wilaya} - {submittedOrder.commune}</div>
-                <div><strong>نوع التوصيل:</strong> {submittedOrder.delivery === "office" ? "مكتب التوصيل (Stopdesk)" : "توصيل إلى المنزل"}</div>
-                <div><strong>المجموع الكلي:</strong> {formatPrice(submittedOrder.total)}</div>
+                <div><strong>التوصيل:</strong> {submittedOrder.delivery === "office" ? "مكتب التوصيل (Stopdesk)" : "توصيل للمنزل"}</div>
+                <div><strong>المجموع:</strong> {formatPrice(submittedOrder.total)}</div>
               </div>
             </div>
           ) : (
             <form ref={formRef} onSubmit={handleSubmit} noValidate>
-              <div className="sp-form-title">
-                <ShoppingBag size={20} />
-                <span>أكملي الطلب الآن — عرض 1+1 هدية</span>
+              <div className="sp-form-head">
+                <h2>🛒 إتمام الطلب</h2>
+                <span className="sp-form-price-pill">
+                  <span>{formatPrice(unitPrice)}</span>
+                  {oldPrice > unitPrice && <s>{formatPrice(oldPrice)}</s>}
+                </span>
               </div>
 
-              <div className="sp-mini-variants" role="group" aria-label="اختاري الألوان في الاستمارة">
+              <div className="sp-sm" role="group" aria-label="اختاري اللون">
                 {colorOptions.map(c => {
-                  const checked = selectedColors.includes(c.value);
+                  const checked = selectedColor === c.value;
                   return (
                     <button
                       key={`form-${c.value}`}
                       type="button"
                       aria-pressed={checked}
-                      className={`sp-mv${checked ? " on" : ""}`}
-                      onClick={() => handleColorToggle(c.value)}
+                      className={`sp-v${checked ? " on" : ""}`}
+                      onClick={() => handleColorSelect(c.value)}
                     >
-                      <span className="sp-mv-thumb">
+                      <div className="sp-ph">
                         <img src={c.image} alt={c.value} loading="eager" decoding="async" />
-                      </span>
-                      <span className="sp-mv-meta">
-                        <b>
-                          <i className="sp-dt" style={{ background: c.hex, width: 12, height: 12 }} />
-                          {c.value}
-                        </b>
-                        <small>{checked ? "مختار ✓" : "اختاري"}</small>
-                      </span>
-                      <span className="sp-mv-check" aria-hidden="true">✓</span>
+                        {checked && (
+                          <span className="sp-check-badge" aria-hidden="true">
+                            ✓
+                          </span>
+                        )}
+                      </div>
+                      <b>
+                        <i className="sp-dt" style={{ background: c.hex }} />
+                        {c.value}
+                      </b>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="sp-sel-summary">
-                {selectedColors.length > 0
-                  ? `✓ اللون المختار: ${colorsSummary}`
-                  : "يرجى الضغط على لون أو لونين أعلاه ☝️"}
+              <div className="sp-sl">
+                {selectedColor ? `اللون المختار: ${selectedColor}` : ""}
+              </div>
+
+              <div className="sp-qty-row">
+                <span>الكمية المطلوبة</span>
+                <div className="sp-qty-ctrl">
+                  <button
+                    type="button"
+                    className="sp-qty-btn"
+                    aria-label="إنقاص الكمية"
+                    disabled={quantity <= 1}
+                    onClick={() => {
+                      ensureInitiateCheckout();
+                      setQuantity(q => Math.max(1, q - 1));
+                    }}
+                  >
+                    −
+                  </button>
+                  <span className="sp-qty-val">{quantity}</span>
+                  <button
+                    type="button"
+                    className="sp-qty-btn"
+                    aria-label="زيادة الكمية"
+                    disabled={quantity >= 10}
+                    onClick={() => {
+                      ensureInitiateCheckout();
+                      setQuantity(q => Math.min(10, q + 1));
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
               </div>
 
               <div className="sp-size-pill">
-                <b>المقاس: مقاس موحد يناسب جميع الأجسام</b>
+                <b>المقاس: مقاس لجميع الأجسام</b>
                 <span>Standard</span>
               </div>
 
@@ -693,13 +656,13 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
               <input type="hidden" name="note" value={orderNote} />
 
               <div className="sp-fl">
-                <span className="sp-fl-ico" aria-hidden="true"><User size={19} /></span>
+                <span className="sp-fl-ico" aria-hidden="true"><User size={20} /></span>
                 <input
                   ref={nameInputRef}
                   id="sp-customer"
                   name="customer"
                   autoComplete="name"
-                  placeholder="الاسم واللقب الكامل"
+                  placeholder="الاسم و اللقب"
                   value={customer}
                   onFocus={ensureInitiateCheckout}
                   onChange={e => {
@@ -710,7 +673,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
               </div>
 
               <div className="sp-fl">
-                <span className="sp-fl-ico" aria-hidden="true"><Phone size={19} /></span>
+                <span className="sp-fl-ico" aria-hidden="true"><Phone size={20} /></span>
                 <input
                   ref={phoneInputRef}
                   id="sp-phone"
@@ -718,7 +681,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="رقم الهاتف (مثال: 0550123456)"
+                  placeholder="رقم الهاتف"
                   value={phone}
                   onFocus={ensureInitiateCheckout}
                   onBlur={handlePhoneBlur}
@@ -730,7 +693,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
               </div>
 
               <div className="sp-fl">
-                <span className="sp-fl-ico" aria-hidden="true"><MapPin size={19} /></span>
+                <span className="sp-fl-ico" aria-hidden="true"><MapPin size={20} /></span>
                 <select
                   id="sp-wilaya"
                   name="wilaya"
@@ -738,7 +701,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
                   onFocus={ensureInitiateCheckout}
                   onChange={e => handleWilayaChange(e.target.value)}
                 >
-                  <option value="">اختر الولاية (58 ولاية)</option>
+                  <option value="">الولاية</option>
                   {SPORT_WILAYAS.map(w => (
                     <option key={w.value} value={w.value}>
                       {w.label}
@@ -748,7 +711,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
               </div>
 
               <div className="sp-fl">
-                <span className="sp-fl-ico" aria-hidden="true"><Home size={19} /></span>
+                <span className="sp-fl-ico" aria-hidden="true"><Home size={20} /></span>
                 <select
                   id="sp-commune"
                   name="communeChoice"
@@ -762,7 +725,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
                     if (e.target.value !== "__o") setCustomCommune("");
                   }}
                 >
-                  <option value="">{wilaya ? "اختر البلدية" : "اختر الولاية أولاً"}</option>
+                  <option value="">البلدية</option>
                   {communes.map(c => (
                     <option key={c} value={c}>
                       {c}
@@ -774,7 +737,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
 
               {communeChoice === "__o" && (
                 <div className="sp-fl">
-                  <span className="sp-fl-ico" aria-hidden="true"><Home size={19} /></span>
+                  <span className="sp-fl-ico" aria-hidden="true"><Home size={20} /></span>
                   <input
                     id="sp-custom-commune"
                     name="customCommune"
@@ -811,7 +774,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
                     setDelivery("office");
                   }}
                 >
-                  <b>🏢 مكتب التوصيل (Stopdesk)</b>
+                  <b>🏢 مكتب التوصيل</b>
                   <small>
                     {!wilaya ? "حسب الولاية" : officeShippingFee === 0 ? "مجاني" : formatPrice(officeShippingFee)}
                   </small>
@@ -820,20 +783,22 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
 
               <div className="sp-summary-box">
                 <div className="sp-sum-row">
-                  <span>عرض 1 acheté = 1 offerte (قطعتان)</span>
+                  <span>{arTitle} (× {quantity})</span>
                   <span>
-                    <del style={{ marginLeft: 6, opacity: 0.6 }}>{formatPrice(oldPrice)}</del>
-                    <strong style={{ color: "#2a0a12" }}>{formatPrice(promoPrice)}</strong>
+                    {oldPrice > unitPrice && (
+                      <del style={{ marginLeft: 6, opacity: 0.6 }}>{formatPrice(oldPrice * quantity)}</del>
+                    )}
+                    <strong>{formatPrice(subtotal)}</strong>
                   </span>
                 </div>
                 <div className="sp-sum-row">
-                  <span>التوصيل ({delivery === "office" ? "مكتب التوصيل" : "للمنزل"})</span>
+                  <span>التوصيل</span>
                   <span>
                     {!wilaya ? "يُحسب بعد اختيار الولاية" : activeShippingFee === 0 ? "مجاني" : formatPrice(activeShippingFee)}
                   </span>
                 </div>
                 <div className="sp-sum-row total">
-                  <span>المجموع الكلي عند الاستلام</span>
+                  <span>المجموع الكلي</span>
                   <b>{formatPrice(estimatedTotal)}</b>
                 </div>
               </div>
@@ -851,14 +816,10 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
 
               <button type="submit" className="sp-cta sp-submit" disabled={checkout.pending}>
                 <ShoppingBag size={19} />
-                <span>
-                  {checkout.pending
-                    ? "جاري تسجيل الطلب..."
-                    : `تأكيد الطلب الآن · ${formatPrice(estimatedTotal)}`}
-                </span>
+                <span>{checkout.pending ? "جاري إرسال الطلب..." : "تأكيد الطلب"}</span>
               </button>
 
-              <p className="sp-note">💵 الدفع نقداً عند الاستلام · 🚚 شحن سريع لـ 58 ولاية</p>
+              <p className="sp-note">💵 الدفع عند الاستلام · 🚚 التوصيل لـ 58 ولاية</p>
             </form>
           )}
         </section>
@@ -868,18 +829,15 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
         <div className={`sp-bar${hideSticky ? " hidden" : ""}`}>
           <div className="sp-bs">
             <b>
-              <span>{formatPrice(promoPrice)}</span>
-              {oldPrice > promoPrice && <s>{formatPrice(oldPrice)}</s>}
+              <span>{formatPrice(unitPrice)}</span>
+              {oldPrice > unitPrice && <s>{formatPrice(oldPrice)}</s>}
             </b>
             <small>
-              {selectedColors.length > 0
-                ? `🔥 ${colorsSummary}`
-                : "🔥 عرض 1 acheté = 1 offerte · اختاري اللون"}
+              {selectedColor ? `اللون: ${selectedColor} · الكمية: ${quantity}` : "اختاري اللون"}
             </small>
           </div>
           <button type="button" className="sp-cta" onClick={() => scrollToOrder(true)}>
-            <Store size={18} />
-            <span>اطلبي الآن</span>
+            اطلبي الآن 🛒
           </button>
         </div>
       )}

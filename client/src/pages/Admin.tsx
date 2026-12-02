@@ -2398,18 +2398,18 @@ const LANDING_TEMPLATES: {
   },
   {
     id: "sport",
-    title: "Template · Ensemble Sport Chic 1+1",
-    subtitle: "Landing mobile RTL bordeaux #7c0f2e avec variantes photo Hero & offre 1+1",
+    title: "Template · Ensemble Sport Chic",
+    subtitle: "Landing mobile RTL bordeaux #7c0f2e avec variantes photo Hero",
     inspiredBy: "Modèle Ensemble Sport Chic (طقم رياضي نسائي)",
     previewImage: "/images/sport/hero-sport.jpg",
     accentColor: "#7c0f2e",
-    bgGradient: "linear-gradient(135deg, #f5eef1 0%, #f8d878 100%)",
+    bgGradient: "linear-gradient(135deg, #f4eef0 0%, #ffd21f 100%)",
     features: [
-      "Bannière promo 1 acheté = 1 offerte (7 600 DA au lieu de 9 000 DA)",
+      "Promotion 7 600 DA au lieu de 9 000 DA dans le style du Hero",
       "Sélecteur visuel 2 couleurs issu du Hero (Noir & Bordeaux)",
       "Formulaire 58 wilayas/communes + Domicile/Stopdesk + Pixels + Paniers abandonnés",
     ],
-    hasPackOffer: true,
+    hasPackOffer: false,
   },
   {
     id: "standard",
@@ -2494,7 +2494,7 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
       categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" ? "Pyjamas & Détente" : "Mode femme",
       price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" || templateId === "sport" ? 7600 : templateId === "abaya" ? 7500 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
       oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
-      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "sport" ? 7600 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
+      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
     });
     setCreatorMode("manual");
   };
@@ -5493,13 +5493,7 @@ function CreateOrderModal({
       setProductName(found.name);
       const nextColors = getColorsForProduct(found);
       const nextDefSize = getDefaultSizeForProduct(found);
-      const nextQty =
-        found.id === "p-005" ||
-        found.landingTemplate === "extensions" ||
-        found.id === "p-013" ||
-        found.landingTemplate === "sport"
-          ? 2
-          : 1;
+      const nextQty = found.id === "p-005" || found.landingTemplate === "extensions" ? 2 : 1;
       setQuantity(nextQty);
       setVariants([
         { color: nextColors[0] || "Noir", size: nextDefSize },
@@ -5790,7 +5784,7 @@ function CreateOrderModal({
                   {[1, 2, 3, 4, 5, 6].map(qty => {
                     const goods = computeProductGoodsPrice(selectedCatalogProduct, qty);
                     let label = `${qty} pièce${qty > 1 ? "s" : ""} — ${formatDZD(goods)}`;
-                    if ((productId === "p-005" || selectedCatalogProduct?.landingTemplate === "extensions" || productId === "p-013" || selectedCatalogProduct?.landingTemplate === "sport") && qty === 2) {
+                    if ((productId === "p-005" || selectedCatalogProduct?.landingTemplate === "extensions") && qty === 2) {
                       label = `2 pièces (Offre 1+1 Gratuite = ${formatDZD(goods)} 🎁)`;
                     } else if ((productId === "p-008" || selectedCatalogProduct?.packPrice) && qty === 2) {
                       label = `2 pièces (Pack Duo = ${formatDZD(goods)} 🔥)`;

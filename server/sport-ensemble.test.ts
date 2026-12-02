@@ -46,14 +46,15 @@ function setupPixelEnv(config: PixelConfig) {
   return { win, scripts };
 }
 
-describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned checkouts", () => {
-  it("registers p-013 with 7600 DA promo, 9000 DA old price, 1+1 packPrice, and Hero-derived variant photos", () => {
+describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & abandoned checkouts", () => {
+  it("registers p-013 at 7600 DA promo (oldPrice 9000 DA), without 1+1 offer, and with Hero-derived variant photos", () => {
     const sport = products.find(p => p.id === "p-013");
     expect(sport).toBeDefined();
     expect(sport?.slug).toBe("ensemble-sport-femme");
+    expect(sport?.name).toBe("Ensemble Sport Chic");
     expect(sport?.price).toBe(7600);
     expect(sport?.oldPrice).toBe(9000);
-    expect(sport?.packPrice).toBe(7600);
+    expect(sport?.packPrice).toBeUndefined();
     expect(sport?.landingTemplate).toBe("sport");
     expect(sport?.image).toBe("/images/sport/hero-sport.jpg");
     expect(sport?.colors).toEqual(["أسود", "أحمر بوردو"]);
@@ -63,7 +64,7 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
     ]);
   });
 
-  it("auto-injects p-013 into legacy saved localStorage catalogs via getCatalogProducts", () => {
+  it("auto-injects p-013 and migrates legacy 1+1 drafts via getCatalogProducts", () => {
     const legacy = products.filter(p => p.id !== "p-013");
     let stored = JSON.stringify(legacy);
     const fakeStorage = {
@@ -80,13 +81,16 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
     });
     try {
       const migrated = getCatalogProducts();
-      expect(migrated.some(p => p.id === "p-013")).toBe(true);
+      const injected = migrated.find(p => p.id === "p-013");
+      expect(injected).toBeDefined();
+      expect(injected?.oldPrice).toBe(9000);
+      expect(injected?.packPrice).toBeUndefined();
     } finally {
       Object.assign(globalThis, { window: origWin, localStorage: origLs });
     }
   });
 
-  it("renders SportEnsembleLanding with Hero image, Noir & Bordeaux variant photos, 7600/9000 pricing and 58 wilayas", () => {
+  it("renders SportEnsembleLanding in Hero style with 7600 DA / 9000 DA promo and no 1 acheté = 1 offerte text", () => {
     const qc = new QueryClient();
     const trpcClient = trpc.createClient({
       links: [httpBatchLink({ url: "http://localhost:3000/api/trpc", transformer: superjson })],
@@ -107,16 +111,19 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
     expect(html).toContain("/images/sport/variant-bordeaux.jpg");
     expect(html).toMatch(/7[\s\u00a0\u202f]?600\s*DA/);
     expect(html).toMatch(/9[\s\u00a0\u202f]?000\s*DA/);
-    expect(html).toContain("1 acheté = 1 offerte");
+    expect(html).not.toContain("1 acheté = 1 offerte");
+    expect(html).toContain("قماش مريح");
+    expect(html).toContain("مقاس لجميع الأجسام");
+    expect(html).toContain("ألوان عصرية");
     expect(html).toContain("أسود");
     expect(html).toContain("أحمر بوردو");
     expect(html).toContain("16 - الجزائر");
     expect(html).toContain("58 - المنيعة");
   });
 
-  it("captures abandoned checkout draft for p-013 at 7600 DA and removes it upon order submission", async () => {
-    const token = "aa0e8400-e29b-41d4-a716-446655440013";
-    const abandonedPhone = "0551987654";
+  it("captures abandoned checkout draft for p-013 at 7600 DA (1 pc) and removes it upon order submission", async () => {
+    const token = "aa0e8400-e29b-41d4-a716-446655440014";
+    const abandonedPhone = "0552987654";
 
     const draftResult = await saveCheckoutDraft({
       token,
@@ -129,13 +136,13 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
         wilaya: "الجزائر",
         commune: "حيدرة",
         address: "حيدرة",
-        note: "العرض: 1 acheté = 1 offerte",
+        note: "اللون: أحمر بوردو",
         delivery: "home",
         items: [
           {
             productId: "p-013",
-            quantity: 2,
-            color: "أسود + أحمر بوردو",
+            quantity: 1,
+            color: "أحمر بوردو",
             size: "Standard",
           },
         ],
@@ -146,10 +153,10 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
     const abandonedList = await listAbandonedCheckouts();
     const draft = abandonedList.find(item => item.phone === abandonedPhone);
     expect(draft).toBeDefined();
-    expect(draft?.product).toContain("Ensemble Sport");
+    expect(draft?.product).toContain("Ensemble Sport Chic");
     expect(draft?.total).toBe(7600);
-    expect(draft?.color).toContain("أسود");
-    expect(draft?.quantity).toBe(2);
+    expect(draft?.color).toBe("أحمر بوردو");
+    expect(draft?.quantity).toBe(1);
 
     expect(abayaCommunesByWilaya["الجزائر"]).toContain("حيدرة");
     const validated = validateFullCheckoutPayload({
@@ -159,13 +166,13 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
       wilaya: "الجزائر",
       commune: "حيدرة",
       address: "حيدرة",
-      note: "العرض: 1 acheté = 1 offerte",
+      note: "اللون: أحمر بوردو",
       delivery: "home",
       items: [
         {
           productId: "p-013",
-          quantity: 2,
-          color: "أسود + أحمر بوردو",
+          quantity: 1,
+          color: "أحمر بوردو",
           size: "Standard",
         },
       ],
@@ -186,8 +193,8 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
         items: [
           {
             productId: "p-013",
-            quantity: 2,
-            color: "أسود + أحمر بوردو",
+            quantity: 1,
+            color: "أحمر بوردو",
             size: "Standard",
           },
         ],
@@ -197,7 +204,7 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
           fbp: "fb.1.1700000000000.99887766",
           ttclid: "TT_SPORT_456",
           utmSource: "tiktok",
-          eventId: "purchase_sport_test_1",
+          eventId: "purchase_sport_test_2",
         },
       },
     });
@@ -227,7 +234,7 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
       content_type: "product",
       content_id: "p-013",
       content_ids: ["p-013"],
-      content_name: "Ensemble Sport Chic 1+1",
+      content_name: "Ensemble Sport Chic",
       value: 7600,
       currency: "DZD",
     });
@@ -236,33 +243,33 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
       content_type: "product",
       content_id: "p-013",
       content_ids: ["p-013"],
-      content_name: "Ensemble Sport Chic 1+1 - أسود",
+      content_name: "Ensemble Sport Chic - أسود",
       value: 7600,
       currency: "DZD",
-      num_items: 2,
+      num_items: 1,
     });
 
     trackPixelEvent("InitiateCheckout", {
       content_type: "product",
       content_id: "p-013",
       content_ids: ["p-013"],
-      content_name: "Ensemble Sport Chic 1+1",
+      content_name: "Ensemble Sport Chic",
       value: 7600,
       currency: "DZD",
-      num_items: 2,
+      num_items: 1,
     });
 
     trackPixelEvent("Purchase", {
       content_type: "product",
       content_id: "p-013",
       content_ids: ["p-013"],
-      content_name: "Ensemble Sport Chic 1+1",
+      content_name: "Ensemble Sport Chic",
       value: 8100,
       currency: "DZD",
-      order_id: "MS-SPORT-01",
-      event_id: "purchase_MS-SPORT-01",
-      num_items: 2,
-      phone: "0551987654",
+      order_id: "MS-SPORT-02",
+      event_id: "purchase_MS-SPORT-02",
+      num_items: 1,
+      phone: "0552987654",
       customer: "إيناس منصوري",
       wilaya: "الجزائر",
       commune: "حيدرة",
@@ -276,7 +283,7 @@ describe("Ensemble Sport Chic 1+1 (p-013) catalog, landing, pixels & abandoned c
     expect(fbPurchase).toBeDefined();
     expect(fbPurchase[2]).not.toHaveProperty("phone");
     expect(fbPurchase[2]).not.toHaveProperty("customer");
-    expect(fbPurchase[3]).toEqual({ eventID: "purchase_MS-SPORT-01" });
+    expect(fbPurchase[3]).toEqual({ eventID: "purchase_MS-SPORT-02" });
 
     expect(win.ttq.some((c: unknown[]) => c[0] === "track" && c[1] === "Purchase")).toBe(true);
     expect(win.ttq.some((c: unknown[]) => c[0] === "track" && c[1] === "CompletePayment")).toBe(true);
