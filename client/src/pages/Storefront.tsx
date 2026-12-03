@@ -22,6 +22,7 @@ const ExtensionsLanding = lazy(() => import("./ExtensionsLanding"));
 const PerruqueLanding = lazy(() => import("./PerruqueLanding"));
 const BadilLanding = lazy(() => import("./BadilLanding"));
 const PyjamaLanding = lazy(() => import("./PyjamaLanding"));
+const PyjamaHiverLanding = lazy(() => import("./PyjamaHiverLanding"));
 const PetitMecheLanding = lazy(() => import("./PetitMecheLanding"));
 const SportEnsembleLanding = lazy(() => import("./SportEnsembleLanding"));
 
@@ -412,6 +413,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
     (product?.id === "p-011" || product?.slug === "pyjama-ete") ? "pyjama" :
     (product?.id === "p-012" || product?.slug === "petit-meche") ? "petit-meche" :
     (product?.id === "p-013" || product?.slug === "ensemble-sport-femme") ? "sport" :
+    (product?.id === "p-014" || product?.slug === "pyjama-hiver-3-pieces") ? "pyjama-hiver" :
     (product?.id === "p-005" || product?.slug === "extensions-silk-wave" || product?.slug === "extensions-cheveux") ? "extensions" :
     "standard"
   );
@@ -422,6 +424,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
   const isPerruque = effectiveTemplate === "perruque";
   const isBadil = effectiveTemplate === "badil";
   const isPyjama = effectiveTemplate === "pyjama";
+  const isPyjamaHiver = effectiveTemplate === "pyjama-hiver";
   const isPetitMeche = effectiveTemplate === "petit-meche";
   const isSport = effectiveTemplate === "sport";
   const [quantity, setQuantity] = useState(1);
@@ -459,7 +462,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
         productName: product.name,
         slug: product.slug,
       });
-      if (!isSport) {
+      if (!isSport && !isPyjamaHiver) {
         trackPixelEvent("ViewContent", {
           content_type: "product",
           content_id: product.id,
@@ -482,6 +485,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
   if (isPerruque) return <Suspense fallback={<LandingFallback />}><PerruqueLanding key={product.id} product={product} /></Suspense>;
   if (isBadil) return <Suspense fallback={<LandingFallback />}><BadilLanding key={product.id} product={product} /></Suspense>;
   if (isPyjama) return <Suspense fallback={<LandingFallback />}><PyjamaLanding key={product.id} product={product} /></Suspense>;
+  if (isPyjamaHiver) return <Suspense fallback={<LandingFallback />}><PyjamaHiverLanding key={product.id} product={product} /></Suspense>;
   if (isPetitMeche) return <Suspense fallback={<LandingFallback />}><PetitMecheLanding key={product.id} product={product} /></Suspense>;
   if (isSport) return <Suspense fallback={<LandingFallback />}><SportEnsembleLanding key={product.id} product={product} /></Suspense>;
   const displayCategory = lang === "ar" && product.arCategoryLabel ? product.arCategoryLabel : product.categoryLabel;
@@ -714,6 +718,9 @@ function RouteContent({ onAdd, cart, onClear }: { onAdd: (product: typeof produc
   const [ensembleSportFemme] = useRoute("/ensemble-sport-femme");
   const [survetement] = useRoute("/survetement");
   const [bershka] = useRoute("/bershka");
+  const [pyjamaHiver] = useRoute("/pyjama-hiver");
+  const [pyjama3Pieces] = useRoute("/pyjama-3-pieces");
+  const [fashionHome] = useRoute("/fashion-home");
 
   useEffect(() => {
     if (home) {
@@ -733,6 +740,7 @@ function RouteContent({ onAdd, cart, onClear }: { onAdd: (product: typeof produc
   if (manteau) return <ProductPage onAdd={onAdd} slugOverride="blazer-lilac-dream" />;
   if (badil || badilShort || microblading) return <ProductPage onAdd={onAdd} slugOverride="badil-microblading" />;
   if (pyjama || pyjamaEte || pyjamaSensuelle) return <ProductPage onAdd={onAdd} slugOverride="pyjama-ete" />;
+  if (pyjamaHiver || pyjama3Pieces || fashionHome) return <ProductPage onAdd={onAdd} slugOverride="pyjama-hiver-3-pieces" />;
   if (petitMeche || petitMecheFull || mecheShort) return <ProductPage onAdd={onAdd} slugOverride="petit-meche" />;
   if (sport || ensembleSport || ensembleSportFemme || survetement || bershka) return <ProductPage onAdd={onAdd} slugOverride="ensemble-sport-femme" />;
   if (checkout) return <CheckoutPage cart={cart} onClear={onClear} />;

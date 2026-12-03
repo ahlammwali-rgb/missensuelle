@@ -2412,6 +2412,21 @@ const LANDING_TEMPLATES: {
     hasPackOffer: false,
   },
   {
+    id: "pyjama-hiver",
+    title: "Template · Fashion Home (طقم بيجامة شتوي)",
+    subtitle: "Landing mobile RTL rose framboise #d6196a — Ensemble 3 pièces + Cadeau",
+    inspiredBy: "Modèle Fashion Home Confort & Élégance (4 600 DA)",
+    previewImage: "/images/pyjama-hiver/hero.jpg",
+    accentColor: "#d6196a",
+    bgGradient: "linear-gradient(135deg, #ffe6f0 0%, #ffc2d9 100%)",
+    features: [
+      "Bannières festonnées magenta/or + offre 4 600 DA au lieu de 5 500 DA (وفري 900 DA)",
+      "Mise en avant 3 pièces (Peignoir, Pyjama, Pantalon) + cadeau surprise + confiance 58 wilayas",
+      "Formulaire 58 wilayas/communes + Domicile/Stopdesk + Pixels + Paniers abandonnés",
+    ],
+    hasPackOffer: false,
+  },
+  {
     id: "standard",
     title: "Template 5 · Fiche Boutique Classique",
     subtitle: "Page produit e-commerce standard bilingue FR / AR",
@@ -2439,6 +2454,7 @@ function resolveProductTemplate(product: Product): LandingTemplateId {
   if (product.id === "p-011" || product.slug === "pyjama-ete") return "pyjama";
   if (product.id === "p-012" || product.slug === "petit-meche") return "petit-meche";
   if (product.id === "p-013" || product.slug === "ensemble-sport-femme") return "sport";
+  if (product.id === "p-014" || product.slug === "pyjama-hiver-3-pieces") return "pyjama-hiver";
   return "standard";
 }
 
@@ -2491,9 +2507,9 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
       landingTemplate: templateId,
       accent: tpl.accentColor,
       category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : "mode",
-      categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" ? "Pyjamas & Détente" : "Mode femme",
-      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" || templateId === "sport" ? 7600 : templateId === "abaya" ? 7500 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
-      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
+      categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" || templateId === "pyjama-hiver" ? "Pyjamas & Détente" : "Mode femme",
+      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" || templateId === "sport" ? 7600 : templateId === "abaya" ? 7500 : templateId === "pyjama-hiver" ? 4600 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
+      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "pyjama-hiver" ? 5500 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
       packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
     });
     setCreatorMode("manual");
@@ -2890,7 +2906,11 @@ function ProductForm({
             ? "p-007"
             : templateId === "coat"
               ? "p-001"
-              : "";
+              : templateId === "sport"
+                ? "p-013"
+                : templateId === "pyjama-hiver"
+                  ? "p-014"
+                  : "";
     const found = catalog.find(p => p.id === sourceId);
     if (!found) return;
     setForm(curr => ({

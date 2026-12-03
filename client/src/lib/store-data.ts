@@ -4,7 +4,7 @@ import { replaceAnnotatedAbayaPhotos } from "./abaya-gallery";
 
 export type CategoryId = "mode" | "vestes" | "beaute" | "lentilles" | "extensions";
 
-export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "petit-meche" | "sport" | "standard";
+export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "pyjama-hiver" | "petit-meche" | "sport" | "standard";
 
 export type ProductVariantImage = {
   name: string;
@@ -501,6 +501,41 @@ export const products: Product[] = [
     accent: "#7c0f2e",
     stock: 60,
   },
+  {
+    id: "p-014",
+    slug: "pyjama-hiver-3-pieces",
+    name: "Pyjama Hiver 3 Pièces",
+    category: "mode",
+    categoryLabel: "Pyjamas & Détente",
+    price: 4600,
+    oldPrice: 5500,
+    landingTemplate: "pyjama-hiver",
+    badge: "3 قطع + هدية",
+    description: "Ensemble pyjama hiver 3 pièces Fashion Home (peignoir doux à poches, haut imprimé cœur & pantalon confortable) avec cadeau surprise offert.",
+    details: [
+      "طقم متكامل من 3 قطع: روب مريح ودافئ، بيجامة ناعمة بتصميم أنيق، وبنطال مريح برباط عملي",
+      "نسيج قطني ناعم خفيف ومريح يحافظ على الدفء بجودة عالية",
+      "عرض خاص: 4600 DA فقط بدلاً من 5500 DA (وفري 900 DA)",
+      "🎁 هدية مفاجئة مع كل طلب + توصيل سريع إلى 58 ولاية مع الدفع عند الاستلام",
+    ],
+    colors: ["أبيض كريمي"],
+    variantImages: [
+      { name: "أبيض كريمي", image: "/images/pyjama-hiver/hero.jpg" },
+    ],
+    image: "/images/pyjama-hiver/hero.jpg",
+    gallery: [
+      "/images/pyjama-hiver/hero.jpg",
+      "/images/pyjama-hiver/q0.jpg",
+      "/images/pyjama-hiver/q1.jpg",
+      "/images/pyjama-hiver/q2.jpg",
+      "/images/pyjama-hiver/q3.jpg",
+    ],
+    arName: "طقم بيجامة شتوي",
+    arCategoryLabel: "بيجامات وملابس منزلية",
+    arDescription: "طقم بيجامة شتوي 3 قطع Fashion Home (روب + بيجامة + بنطال) مع هدية مفاجئة مع كل طلب.",
+    accent: "#d6196a",
+    stock: 60,
+  },
 ];
 
 export const wilayas = [
@@ -668,7 +703,8 @@ export function getCatalogProducts(): Product[] {
           product.id === "p-010" ||
           product.id === "p-011" ||
           product.id === "p-012" ||
-          product.id === "p-013") &&
+          product.id === "p-013" ||
+          product.id === "p-014") &&
         !savedIds.has(product.id),
     );
     if (missingBuiltIns.length || colorsChanged) {

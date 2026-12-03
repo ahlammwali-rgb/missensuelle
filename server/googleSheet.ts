@@ -207,6 +207,17 @@ export async function importGoogleSheetToOrders(
     } else if (prodLower.includes("extention") || prodLower.includes("extension") || prodLower.includes("إكستنشن") || prodLower.includes("شعر") || prodLower.includes("p-005")) {
       productId = "p-005";
       if (!idxProd || !row[idxProd]) product = "Extensions Cheveux Naturel";
+    } else if (
+      prodLower.includes("pyjama hiver") ||
+      prodLower.includes("pyjama 3") ||
+      prodLower.includes("fashion home") ||
+      prodLower.includes("بيجامة شتوي") ||
+      prodLower.includes("شتوي") ||
+      prodLower.includes("3 قطع") ||
+      prodLower.includes("p-014")
+    ) {
+      productId = "p-014";
+      if (!idxProd || !row[idxProd]) product = "Pyjama Hiver 3 Pièces";
     } else if (prodLower.includes("doudoune") || prodLower.includes("دواقون") || prodLower.includes("جاكيت") || prodLower.includes("hiver") || prodLower.includes("p-008")) {
       productId = "p-008";
       if (!idxProd || !row[idxProd]) product = "Doudoune Hiver de Luxe";
