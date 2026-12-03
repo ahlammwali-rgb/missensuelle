@@ -473,7 +473,7 @@ export const products: Product[] = [
     name: "Ensemble Sport Chic",
     category: "mode",
     categoryLabel: "Mode femme",
-    price: 7600,
+    price: 6900,
     oldPrice: 9000,
     landingTemplate: "sport",
     badge: "عرض خاص",
@@ -675,7 +675,14 @@ export function getCatalogProducts(): Product[] {
       }
       if (product.id === "p-013") {
         const canonicalSport = products.find(item => item.id === "p-013");
-        if (canonicalSport && (product.packPrice || product.oldPrice !== 9000 || product.name.includes("1+1") || product.badge?.includes("1 offerte"))) {
+        if (
+          canonicalSport &&
+          (product.packPrice ||
+            product.price === 7600 ||
+            product.oldPrice !== 9000 ||
+            product.name.includes("1+1") ||
+            product.badge?.includes("1 offerte"))
+        ) {
           colorsChanged = true;
           return { ...canonicalSport };
         }

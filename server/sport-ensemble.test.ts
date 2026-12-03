@@ -47,12 +47,12 @@ function setupPixelEnv(config: PixelConfig) {
 }
 
 describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & abandoned checkouts", () => {
-  it("registers p-013 at 7600 DA promo (oldPrice 9000 DA), without 1+1 offer, and with Hero-derived variant photos", () => {
+  it("registers p-013 at 6900 DA promo (oldPrice 9000 DA), without 1+1 offer, and with Hero-derived variant photos", () => {
     const sport = products.find(p => p.id === "p-013");
     expect(sport).toBeDefined();
     expect(sport?.slug).toBe("ensemble-sport-femme");
     expect(sport?.name).toBe("Ensemble Sport Chic");
-    expect(sport?.price).toBe(7600);
+    expect(sport?.price).toBe(6900);
     expect(sport?.oldPrice).toBe(9000);
     expect(sport?.packPrice).toBeUndefined();
     expect(sport?.landingTemplate).toBe("sport");
@@ -64,8 +64,8 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     ]);
   });
 
-  it("auto-injects p-013 and migrates legacy 1+1 drafts via getCatalogProducts", () => {
-    const legacy = products.filter(p => p.id !== "p-013");
+  it("auto-injects p-013 and migrates legacy 7600 DA / 1+1 drafts via getCatalogProducts", () => {
+    const legacy = products.map(p => (p.id === "p-013" ? { ...p, price: 7600 } : p));
     let stored = JSON.stringify(legacy);
     const fakeStorage = {
       getItem: (key: string) => (key === CATALOG_STORAGE_KEY ? stored : null),
@@ -83,6 +83,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
       const migrated = getCatalogProducts();
       const injected = migrated.find(p => p.id === "p-013");
       expect(injected).toBeDefined();
+      expect(injected?.price).toBe(6900);
       expect(injected?.oldPrice).toBe(9000);
       expect(injected?.packPrice).toBeUndefined();
     } finally {
@@ -90,7 +91,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     }
   });
 
-  it("renders SportEnsembleLanding in Hero style with 7600 DA / 9000 DA promo and no 1 acheté = 1 offerte text", () => {
+  it("renders SportEnsembleLanding in Hero burgundy + chick-yellow style with 6900 DA / 9000 DA promo", () => {
     const qc = new QueryClient();
     const trpcClient = trpc.createClient({
       links: [httpBatchLink({ url: "http://localhost:3000/api/trpc", transformer: superjson })],
@@ -109,8 +110,9 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     expect(html).toContain("/images/sport/hero-sport.jpg");
     expect(html).toContain("/images/sport/variant-noir.jpg");
     expect(html).toContain("/images/sport/variant-bordeaux.jpg");
-    expect(html).toMatch(/7[\s\u00a0\u202f]?600\s*DA/);
+    expect(html).toMatch(/6[\s\u00a0\u202f]?900\s*DA/);
     expect(html).toMatch(/9[\s\u00a0\u202f]?000\s*DA/);
+    expect(html).toContain("وفري");
     expect(html).not.toContain("1 acheté = 1 offerte");
     expect(html).toContain("قماش مريح");
     expect(html).toContain("مقاس لجميع الأجسام");
@@ -121,7 +123,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     expect(html).toContain("58 - المنيعة");
   });
 
-  it("captures abandoned checkout draft for p-013 at 7600 DA (1 pc) and removes it upon order submission", async () => {
+  it("captures abandoned checkout draft for p-013 at 6900 DA (1 pc) and removes it upon order submission", async () => {
     const token = "aa0e8400-e29b-41d4-a716-446655440014";
     const abandonedPhone = "0552987654";
 
@@ -154,7 +156,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     const draft = abandonedList.find(item => item.phone === abandonedPhone);
     expect(draft).toBeDefined();
     expect(draft?.product).toContain("Ensemble Sport Chic");
-    expect(draft?.total).toBe(7600);
+    expect(draft?.total).toBe(6900);
     expect(draft?.color).toBe("أحمر بوردو");
     expect(draft?.quantity).toBe(1);
 
@@ -210,7 +212,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     });
 
     expect(orderResult.created).toBe(true);
-    expect(orderResult.total).toBe(7600 + expectedDelivery);
+    expect(orderResult.total).toBe(6900 + expectedDelivery);
 
     const remainingAbandoned = await listAbandonedCheckouts();
     expect(remainingAbandoned.some(item => item.phone === abandonedPhone)).toBe(false);
@@ -218,7 +220,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
     const orders = await listCheckoutOrders();
     const createdOrder = orders.find(o => o.id === orderResult.orderNumber);
     expect(createdOrder?.productId).toBe("p-013");
-    expect(createdOrder?.total).toBe(7600 + expectedDelivery);
+    expect(createdOrder?.total).toBe(6900 + expectedDelivery);
     expect(createdOrder?.attribution?.fbclid).toBe("IwAR_SPORT_123");
     expect(createdOrder?.attribution?.ttclid).toBe("TT_SPORT_456");
   });
@@ -235,7 +237,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
       content_id: "p-013",
       content_ids: ["p-013"],
       content_name: "Ensemble Sport Chic",
-      value: 7600,
+      value: 6900,
       currency: "DZD",
     });
 
@@ -244,7 +246,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
       content_id: "p-013",
       content_ids: ["p-013"],
       content_name: "Ensemble Sport Chic - أسود",
-      value: 7600,
+      value: 6900,
       currency: "DZD",
       num_items: 1,
     });
@@ -254,7 +256,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
       content_id: "p-013",
       content_ids: ["p-013"],
       content_name: "Ensemble Sport Chic",
-      value: 7600,
+      value: 6900,
       currency: "DZD",
       num_items: 1,
     });
@@ -264,7 +266,7 @@ describe("Ensemble Sport Chic (p-013) catalog, Hero-style landing, pixels & aban
       content_id: "p-013",
       content_ids: ["p-013"],
       content_name: "Ensemble Sport Chic",
-      value: 8100,
+      value: 7400,
       currency: "DZD",
       order_id: "MS-SPORT-02",
       event_id: "purchase_MS-SPORT-02",

@@ -19,6 +19,8 @@ body.sp-experience .mobile-cart-trigger {
   --sp-bur: #7c0f2e;
   --sp-bur2: #5e0820;
   --sp-gold: #ffd21f;
+  --sp-gold2: #f4b800;
+  --sp-gold-bg: #fff8d1;
   min-height: 100vh;
   background: var(--sp-bg);
   color: var(--sp-tx);
@@ -414,54 +416,88 @@ body.sp-experience .mobile-cart-trigger {
   margin-bottom: 4px;
 }
 
-/* Inline Order Form Card in exact Hero + clean.html design */
+/* Inline Order Form Card in exact Hero Burgundy + Jaune Poussin design */
 .sp-form-card {
   scroll-margin-top: calc(70px + env(safe-area-inset-top, 0px));
+  background: linear-gradient(180deg, #fffdf2 0%, #fff4f7 52%, #ffffff 100%);
+  border: 3px solid var(--sp-gold);
+  box-shadow: 0 12px 30px #7c0f2e2b, 0 0 0 4px #ffd21f38;
 }
 
 .sp-form-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin: -4px -4px 14px;
+  padding: 13px 15px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
+  border: 2px solid var(--sp-gold);
+  box-shadow: 0 6px 16px #7c0f2e38;
+}
+
+.sp-form-head-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
 }
 
 .sp-form-head h2 {
   margin: 0;
   font-size: 19px;
   font-weight: 800;
+  color: #ffffff;
+}
+
+.sp-form-save-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--sp-gold);
   color: var(--sp-tx);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 6px #00000024;
 }
 
 .sp-form-price-pill {
-  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
-  color: #fff;
-  padding: 5px 13px;
-  border-radius: 999px;
-  font-size: 15px;
-  font-weight: 800;
+  background: linear-gradient(135deg, var(--sp-gold), var(--sp-gold2));
+  color: var(--sp-tx);
+  border: 2px solid #ffffff;
+  padding: 7px 13px;
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 900;
   white-space: nowrap;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
+  line-height: 1.1;
+  box-shadow: 0 4px 12px #00000028;
 }
 
 .sp-form-price-pill s {
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 12.5px;
-  font-weight: 700;
+  color: var(--sp-bur);
+  font-size: 12px;
+  font-weight: 800;
+  margin-top: 2px;
 }
 
 .sp-qty-row {
   margin-top: 10px;
-  padding: 8px 12px;
+  padding: 10px 13px;
   border-radius: 16px;
-  background: var(--sp-fld);
+  background: var(--sp-gold-bg);
+  border: 2px solid var(--sp-gold);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--sp-tx);
 }
@@ -473,19 +509,20 @@ body.sp-experience .mobile-cart-trigger {
 }
 
 .sp-qty-btn {
-  width: 34px;
-  height: 34px;
+  width: 35px;
+  height: 35px;
   border-radius: 11px;
-  border: 1.5px solid var(--sp-line);
-  background: var(--sp-card);
-  color: var(--sp-bur);
+  border: 2px solid var(--sp-bur);
+  background: var(--sp-gold);
+  color: var(--sp-tx);
   font: inherit;
-  font-size: 18px;
-  font-weight: 800;
+  font-size: 19px;
+  font-weight: 900;
   line-height: 1;
   cursor: pointer;
   display: grid;
   place-items: center;
+  box-shadow: 0 2px 6px #7c0f2e24;
 }
 
 .sp-qty-btn:disabled {
@@ -494,25 +531,31 @@ body.sp-experience .mobile-cart-trigger {
 }
 
 .sp-qty-val {
-  min-width: 22px;
+  min-width: 24px;
   text-align: center;
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 17px;
+  font-weight: 900;
   color: var(--sp-bur);
 }
 
 .sp-sm {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   margin: 12px 0 4px;
 }
 
 .sp-sm .sp-v {
-  width: 90px;
+  width: 96px;
 }
 
 .sp-sm .sp-ph {
   border-radius: 16px;
+  border-color: #f0d7de;
+}
+
+.sp-sm .sp-v.on .sp-ph {
+  border-color: var(--sp-gold);
+  box-shadow: 0 0 0 3px var(--sp-bur);
 }
 
 .sp-sm .sp-v b {
@@ -521,17 +564,20 @@ body.sp-experience .mobile-cart-trigger {
 }
 
 .sp-sm .sp-check-badge {
-  width: 22px;
-  height: 22px;
-  line-height: 22px;
-  font-size: 12px;
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+  font-size: 13px;
   top: 6px;
   left: 6px;
+  background: var(--sp-gold);
+  color: var(--sp-tx);
+  border: 2px solid var(--sp-bur);
 }
 
 .sp-sl {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--sp-bur);
   min-height: 20px;
   margin: 6px 2px 0;
@@ -541,9 +587,10 @@ body.sp-experience .mobile-cart-trigger {
   margin-top: 8px;
   padding: 9px 13px;
   border-radius: 14px;
-  background: var(--sp-fld);
+  background: linear-gradient(135deg, #fff3f6, #fffbe2);
+  border: 1.5px solid #f0b9c8;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--sp-tx);
   display: flex;
   align-items: center;
@@ -551,22 +598,28 @@ body.sp-experience .mobile-cart-trigger {
 }
 
 .sp-size-pill span {
-  color: var(--sp-bur);
-  font-weight: 800;
+  background: var(--sp-gold);
+  color: var(--sp-tx);
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 900;
 }
 
-/* Soft rounded Inputs identical to clean.html .fl */
+/* Vibrant Chick-Yellow + Burgundy Inputs */
 .sp-fl {
   position: relative;
-  margin-top: 10px;
+  margin-top: 11px;
 }
 
 .sp-fl-ico {
   position: absolute;
-  right: 16px;
+  right: 11px;
   top: 50%;
-  width: 22px;
-  height: 22px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--sp-gold);
+  border: 1.5px solid var(--sp-bur);
   transform: translateY(-50%);
   color: var(--sp-bur);
   pointer-events: none;
@@ -578,21 +631,22 @@ body.sp-experience .mobile-cart-trigger {
 .sp-fl select {
   width: 100%;
   height: 54px;
-  border: 2px solid transparent;
+  border: 2px solid #e6b84d;
   border-radius: 16px;
-  background: var(--sp-fld);
-  padding: 0 50px 0 14px;
+  background: #fffdf8;
+  padding: 0 54px 0 14px;
   font: inherit;
-  font-weight: 700;
+  font-weight: 800;
   font-size: 16px;
   color: var(--sp-tx);
   appearance: none;
   -webkit-appearance: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  box-shadow: 0 3px 10px #ffd21f22;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sp-fl input::placeholder {
-  color: var(--sp-mut);
+  color: #825360;
   opacity: 1;
 }
 
@@ -600,83 +654,92 @@ body.sp-experience .mobile-cart-trigger {
 .sp-fl select:focus {
   outline: none;
   border-color: var(--sp-bur);
-  background: var(--sp-card);
+  background: #ffffff;
+  box-shadow: 0 0 0 4px #ffd21f66;
 }
 
-/* Home vs Stopdesk delivery selector matching .fl style */
+/* Home vs Stopdesk delivery selector matching Hero palette */
 .sp-delivery-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 11px;
 }
 
 .sp-del-btn {
-  border: 2px solid transparent;
+  border: 2px solid #ecd4dc;
   border-radius: 16px;
-  background: var(--sp-fld);
-  padding: 10px 8px;
+  background: #ffffff;
+  padding: 11px 8px;
   cursor: pointer;
   font: inherit;
   color: var(--sp-tx);
   text-align: center;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sp-del-btn.on {
-  border-color: var(--sp-bur);
-  background: var(--sp-card);
-  box-shadow: 0 0 0 2px #7c0f2e1f;
+  border-color: var(--sp-gold);
+  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
+  color: #ffffff;
+  box-shadow: 0 6px 16px #7c0f2e38, 0 0 0 2px var(--sp-gold);
 }
 
 .sp-del-btn b {
   display: block;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
 }
 
 .sp-del-btn small {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 800;
   color: var(--sp-bur);
 }
 
-/* Order Summary Box */
+.sp-del-btn.on small {
+  color: var(--sp-gold);
+}
+
+/* Bold Burgundy & Yellow Summary Card */
 .sp-summary-box {
-  margin-top: 10px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--sp-fld);
+  margin-top: 12px;
+  padding: 13px 15px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
+  border: 2px solid var(--sp-gold);
+  color: #ffffff;
+  box-shadow: 0 6px 18px #7c0f2e30;
 }
 
 .sp-sum-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: var(--sp-mut);
+  color: rgba(255, 255, 255, 0.88);
   padding: 3px 0;
 }
 
 .sp-sum-row strong {
-  color: var(--sp-tx);
+  color: #ffffff;
 }
 
 .sp-sum-row.total {
-  margin-top: 6px;
-  padding-top: 7px;
-  border-top: 1px dashed #d8c2ca;
-  font-size: 16px;
+  margin-top: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 210, 31, 0.55);
+  font-size: 16.5px;
   font-weight: 800;
-  color: var(--sp-tx);
+  color: #ffffff;
 }
 
 .sp-sum-row.total b {
-  color: var(--sp-bur);
-  font-size: 19px;
+  color: var(--sp-gold);
+  font-size: 20px;
 }
 
 .sp-err {
@@ -688,21 +751,21 @@ body.sp-experience .mobile-cart-trigger {
 }
 
 .sp-cta {
-  border: 0;
+  border: 2px solid var(--sp-gold);
   border-radius: 999px;
-  height: 52px;
+  height: 54px;
   padding: 0 26px;
-  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
-  color: #fff;
+  background: linear-gradient(135deg, var(--sp-gold), var(--sp-gold2));
+  color: var(--sp-tx);
   font: inherit;
-  font-weight: 800;
-  font-size: 18px;
+  font-weight: 900;
+  font-size: 18.5px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 6px 16px #7c0f2e55;
+  box-shadow: 0 0 0 2px var(--sp-bur), 0 8px 20px #7c0f2e44;
   transition: transform 0.14s ease, opacity 0.14s ease;
 }
 
@@ -722,9 +785,9 @@ body.sp-experience .mobile-cart-trigger {
 
 .sp-note {
   text-align: center;
-  color: var(--sp-mut);
-  font-size: 12.5px;
-  font-weight: 600;
+  color: var(--sp-bur);
+  font-size: 13px;
+  font-weight: 800;
   margin: 10px 0 0;
 }
 
@@ -773,7 +836,7 @@ body.sp-experience .mobile-cart-trigger {
   line-height: 1.75;
 }
 
-/* Sticky Bottom Bar identical to clean.html .bar */
+/* Sticky Bottom Bar with Burgundy + Jaune Poussin Hero Vibe */
 .sp-bar {
   position: fixed;
   left: 0;
@@ -786,10 +849,9 @@ body.sp-experience .mobile-cart-trigger {
   align-items: center;
   gap: 12px;
   padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-  background: color-mix(in srgb, var(--sp-card) 92%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 -1px 0 var(--sp-line), 0 -8px 24px #0000000f;
+  background: linear-gradient(135deg, var(--sp-bur), var(--sp-bur2));
+  border-top: 2px solid var(--sp-gold);
+  box-shadow: 0 -8px 24px #5e082038;
   transition: transform 0.25s ease, opacity 0.25s ease;
 }
 
@@ -808,34 +870,34 @@ body.sp-experience .mobile-cart-trigger {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--sp-tx);
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--sp-gold);
 }
 
 .sp-bs b s {
-  color: var(--sp-mut);
-  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12.5px;
   font-weight: 700;
 }
 
 .sp-bs small {
   display: block;
-  color: var(--sp-mut);
+  color: rgba(255, 255, 255, 0.92);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Seamless Abandoned Order Consent Notice matching Hero colors */
+/* Seamless Abandoned Order Consent Notice matching Hero Burgundy + Jaune Poussin */
 .sp-page .checkout-draft-notice {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border: 1px solid var(--sp-line);
+  border: 1.5px solid #e6b84d;
   border-radius: 16px;
-  background: var(--sp-fld);
+  background: var(--sp-gold-bg);
   color: var(--sp-tx);
   text-align: right;
   font-size: 12px;

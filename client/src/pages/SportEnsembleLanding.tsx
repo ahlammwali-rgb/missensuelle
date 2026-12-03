@@ -116,7 +116,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
   const activeProduct = product ?? getProduct("ensemble-sport-femme");
   const cfg = activeProduct?.landingConfig;
   const productId = activeProduct?.id || "p-013";
-  const unitPrice = Number(activeProduct?.price) || 7600;
+  const unitPrice = Number(activeProduct?.price) || 6900;
   const oldPrice = Number(activeProduct?.oldPrice) || 9000;
   const productTitle = activeProduct?.name || "Ensemble Sport Chic";
   const arTitle = activeProduct?.arName || "طقم رياضي نسائي";
@@ -575,7 +575,14 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
           ) : (
             <form ref={formRef} onSubmit={handleSubmit} noValidate>
               <div className="sp-form-head">
-                <h2>🛒 إتمام الطلب</h2>
+                <div className="sp-form-head-title">
+                  <h2>🛒 إتمام الطلب</h2>
+                  {oldPrice > unitPrice && (
+                    <span className="sp-form-save-badge">
+                      🔥 وفري {formatPrice(oldPrice - unitPrice)}
+                    </span>
+                  )}
+                </div>
                 <span className="sp-form-price-pill">
                   <span>{formatPrice(unitPrice)}</span>
                   {oldPrice > unitPrice && <s>{formatPrice(oldPrice)}</s>}

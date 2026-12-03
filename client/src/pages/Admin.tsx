@@ -2405,7 +2405,7 @@ const LANDING_TEMPLATES: {
     accentColor: "#7c0f2e",
     bgGradient: "linear-gradient(135deg, #f4eef0 0%, #ffd21f 100%)",
     features: [
-      "Promotion 7 600 DA au lieu de 9 000 DA dans le style du Hero",
+      "Promotion 6 900 DA au lieu de 9 000 DA dans le style bordeaux & jaune poussin du Hero",
       "Sélecteur visuel 2 couleurs issu du Hero (Noir & Bordeaux)",
       "Formulaire 58 wilayas/communes + Domicile/Stopdesk + Pixels + Paniers abandonnés",
     ],
@@ -2508,7 +2508,7 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
       accent: tpl.accentColor,
       category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : "mode",
       categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" || templateId === "pyjama-hiver" ? "Pyjamas & Détente" : "Mode femme",
-      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" || templateId === "sport" ? 7600 : templateId === "abaya" ? 7500 : templateId === "pyjama-hiver" ? 4600 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
+      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" ? 7600 : templateId === "sport" ? 6900 : templateId === "abaya" ? 7500 : templateId === "pyjama-hiver" ? 4600 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
       oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "pyjama-hiver" ? 5500 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
       packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
     });
