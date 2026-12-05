@@ -3,6 +3,7 @@ import type { CarrierTrackingSummary } from "../shared/carrierStatus";
 import { listCheckoutOrders } from "./checkout";
 import { getEcomStatus, getEcomTrackingBatch, getShippingRates } from "./ecomDelivery";
 import { getEcoTrackFees, getEcoTrackStatus, getEcoTrackTrackingBatch } from "./ecotrackDelivery";
+import { getZrFees, getZrStatus, getZrTrackingBatch } from "./zrExpressDelivery";
 import {
   buildPublicAdConnectionStatus,
   getFinanceStateSnapshot,
@@ -32,17 +33,20 @@ export async function buildFinanceOverviewForRequest(options?: {
   const viewMode: FinanceViewMode = options?.viewMode === "cashflow" ? "cashflow" : "cohort";
   const forceRefresh = Boolean(options?.refreshCarriers);
 
-  const [orders, financeState, ecomStatus, ecoStatus, ecomRatesRes, ecoRatesRes] = await Promise.all([
+  const [orders, financeState, ecomStatus, ecoStatus, zrStatus, ecomRatesRes, ecoRatesRes, zrRatesRes] = await Promise.all([
     listCheckoutOrders(),
     getFinanceStateSnapshot(),
     getEcomStatus().catch(() => ({ configured: false as const, shipments: {} as Record<string, { tracking?: string; at?: string }> })),
     getEcoTrackStatus().catch(() => ({ configured: false as const, shipments: {} as Record<string, { tracking?: string; at?: string }> })),
+    getZrStatus().catch(() => ({ configured: false as const, shipments: {} as Record<string, { tracking?: string; at?: string }> })),
     getShippingRates().catch(() => ({ configured: false, rates: {} })),
     getEcoTrackFees().catch(() => ({ configured: false, rates: {} })),
+    getZrFees().catch(() => ({ configured: false, rates: {} })),
   ]);
 
   const ecomShipments = ecomStatus?.shipments || {};
   const ecoShipments = ecoStatus?.shipments || {};
+  const zrShipments = zrStatus?.shipments || {};
 
   const ecomTrackings = Array.from(
     new Set(
@@ -58,19 +62,30 @@ export async function buildFinanceOverviewForRequest(options?: {
         .filter((t): t is string => Boolean(t))
     )
   );
+  const zrTrackings = Array.from(
+    new Set(
+      orders
+        .map(o => zrShipments[o.id]?.tracking?.trim())
+        .filter((t): t is string => Boolean(t))
+    )
+  );
 
-  const [ecomBatch, ecoBatch] = await Promise.all([
+  const [ecomBatch, ecoBatch, zrBatch] = await Promise.all([
     ecomStatus?.configured && ecomTrackings.length > 0
       ? getEcomTrackingBatch(ecomTrackings, { forceRefresh }).catch(() => ({} as Record<string, CarrierTrackingSummary>))
       : Promise.resolve({} as Record<string, CarrierTrackingSummary>),
     ecoStatus?.configured && ecoTrackings.length > 0
       ? getEcoTrackTrackingBatch(ecoTrackings, { forceRefresh }).catch(() => ({} as Record<string, CarrierTrackingSummary>))
       : Promise.resolve({} as Record<string, CarrierTrackingSummary>),
+    zrStatus?.configured && zrTrackings.length > 0
+      ? getZrTrackingBatch(zrTrackings, forceRefresh).catch(() => ({} as Record<string, CarrierTrackingSummary>))
+      : Promise.resolve({} as Record<string, CarrierTrackingSummary>),
   ]);
 
   const trackingMap: Record<string, CarrierTrackingSummary> = {
     ...ecomBatch,
     ...ecoBatch,
+    ...zrBatch,
   };
 
   return computeFinanceDashboard({
@@ -79,9 +94,11 @@ export async function buildFinanceOverviewForRequest(options?: {
     staffMembers: getStaffMembers(),
     ecomShipments,
     ecoShipments,
+    zrShipments,
     trackingMap,
     ecomRates: ecomRatesRes?.rates || {},
     ecoRates: ecoRatesRes?.rates || {},
+    zrRates: zrRatesRes?.rates || {},
     financeState,
     adConnectionsPublic: buildPublicAdConnectionStatus(),
     viewMode,

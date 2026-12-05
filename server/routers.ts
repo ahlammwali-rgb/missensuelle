@@ -76,6 +76,19 @@ import {
   shipEcoTrackOrders,
   validateEcoTrackOrder,
 } from "./ecotrackDelivery";
+import {
+  clearZrCredentials,
+  generateZrLabels,
+  getZrFees,
+  getZrLocations,
+  getZrProducts,
+  getZrStatus,
+  getZrTrackingBatch,
+  saveZrCredentials,
+  shipZrOrders,
+  validateZrOrder,
+  ZrApiError,
+} from "./zrExpressDelivery";
 import { VAPID_PUBLIC_KEY, sendAdminPushNotification } from "./webPush";
 import {
   appendStaffActivityLog,
@@ -189,6 +202,7 @@ async function ecomGuard<T>(fn: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (error instanceof EcomError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
     if (error instanceof EcoTrackError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+    if (error instanceof ZrApiError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
     throw error;
   }
 }
@@ -336,6 +350,7 @@ export const appRouter = router({
           return await syncAllCarrierDeliveries({
             includeEcom: true,
             includeEcoTrack: true,
+            includeZrExpress: true,
             forceRefresh: input?.forceRefresh ?? true,
           });
         } catch {
@@ -908,6 +923,126 @@ export const appRouter = router({
           } catch {
             // Ignore auto-delivery sync error
           }
+          return batch;
+        })
+      ),
+  }),
+  zrexpress: router({
+    status: adminProcedure.query(() => getZrStatus()),
+    saveCredentials: adminProcedure
+      .input(
+        z.object({
+          tenantId: z.string().min(1),
+          apiKey: z.string().min(1),
+          bearerToken: z.string().optional(),
+          baseUrl: z.string().optional(),
+          label: z.string().optional(),
+        })
+      )
+      .mutation(({ input }) =>
+        ecomGuard(() =>
+          saveZrCredentials(
+            input.tenantId,
+            input.apiKey,
+            input.baseUrl,
+            input.label,
+            input.bearerToken
+          )
+        )
+      ),
+    clearCredentials: adminProcedure.mutation(() => clearZrCredentials()),
+    fees: adminProcedure.query(() => ecomGuard(() => getZrFees())),
+    products: adminProcedure.query(() => ecomGuard(() => getZrProducts())),
+    locations: adminProcedure
+      .input(z.object({ wilayaId: z.number().int().min(1).max(58) }))
+      .query(({ input }) => ecomGuard(() => getZrLocations(input.wilayaId))),
+    ship: adminProcedure
+      .input(
+        z.object({
+          confirmee: z.boolean().default(true),
+          items: z
+            .array(
+              z.object({
+                orderId: z.string().min(1),
+                commune: z.string().optional(),
+                districtTerritoryId: z.string().optional(),
+                deliveryMode: z.enum(["home", "office"]).optional(),
+                hubId: z.string().optional(),
+                stopdeskCode: z.string().optional(),
+                montant: z.number().optional(),
+                remarque: z.string().optional(),
+                zrProductId: z.string().optional(),
+                zrProductSku: z.string().optional(),
+                zrProductName: z.string().optional(),
+                stockType: z.enum(["local", "warehouse", "none"]).optional(),
+                validateImmediately: z.boolean().optional(),
+              })
+            )
+            .min(1)
+            .max(100),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        ecomGuard(async () => {
+          const orders = await listCheckoutOrders();
+          const results = await shipZrOrders(orders, input.items, input.confirmee);
+          const actor = resolveActor(ctx.user);
+          const db = await getDb().catch(() => null);
+          for (const res of results) {
+            if (!res.ok) continue;
+            const order = orders.find(o => o.id === res.orderId);
+            if (!order) continue;
+            await setMemoryOrderCarrier(order.dbId, "zrexpress", actor).catch(() => null);
+            if (!db) updateMemoryOrderStatus(order.dbId, "transferee", actor);
+            else await updateStoreOrderStatus(order.dbId, "transferee");
+          }
+          return results;
+        })
+      ),
+    validateOrder: adminProcedure
+      .input(z.object({ tracking: z.string().min(1) }))
+      .mutation(({ input }) => ecomGuard(() => validateZrOrder(input.tracking))),
+    labels: adminProcedure
+      .input(
+        z.object({
+          trackingNumbers: z.array(z.string().min(1)).min(1).max(100),
+          mode: z.enum(["multiple", "individual"]).optional(),
+        })
+      )
+      .mutation(({ input }) => ecomGuard(() => generateZrLabels(input.trackingNumbers, input.mode))),
+    trackBatch: adminProcedure
+      .input(z.object({ trackings: z.array(z.string()).max(500), forceRefresh: z.boolean().optional() }))
+      .query(({ input }) =>
+        ecomGuard(async () => {
+          const batch = await getZrTrackingBatch(input.trackings, Boolean(input.forceRefresh));
+          try {
+            const zrStatus = await getZrStatus();
+            const orders = await listCheckoutOrders();
+            await reconcileCarrierBatchOrders({
+              carrier: "zrexpress",
+              orders,
+              shipments: zrStatus.shipments,
+              trackingMap: batch,
+            });
+          } catch {}
+          return batch;
+        })
+      ),
+    refreshBatch: adminProcedure
+      .input(z.object({ trackings: z.array(z.string()).max(500) }))
+      .mutation(({ input }) =>
+        ecomGuard(async () => {
+          const batch = await getZrTrackingBatch(input.trackings, true);
+          try {
+            const zrStatus = await getZrStatus();
+            const orders = await listCheckoutOrders();
+            await reconcileCarrierBatchOrders({
+              carrier: "zrexpress",
+              orders,
+              shipments: zrStatus.shipments,
+              trackingMap: batch,
+            });
+          } catch {}
           return batch;
         })
       ),

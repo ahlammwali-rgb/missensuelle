@@ -2954,7 +2954,7 @@ html.dark .more-item-text small {
 
 .ecom-carrier-switcher {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 6px;
   border-radius: 16px;
@@ -2989,6 +2989,11 @@ html.dark .more-item-text small {
 .ecom-carrier-switch-btn.is-active.is-ecotrack {
   background: linear-gradient(135deg, #8b5cf6, #7c3aed);
   box-shadow: 0 4px 12px rgba(139, 92, 246, 0.28);
+}
+
+.ecom-carrier-switch-btn.is-active.is-zrexpress {
+  background: linear-gradient(135deg, #ea580c, #d97706);
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.28);
 }
 
 @media (max-width: 520px) {
@@ -6148,6 +6153,11 @@ html.dark .gcome-nrp-subtab,
   color: #fff !important;
   border-color: #2563eb !important;
 }
+.gcome-carrier-pill.is-zrexpress {
+  background: #ea580c !important;
+  color: #fff !important;
+  border-color: #ea580c !important;
+}
 .gcome-nrp-panel {
   margin-top: 10px;
   padding: 12px 14px;
@@ -7293,6 +7303,12 @@ html.dark .trans-carrier-pill-btn.is-active,
   border: 1px solid rgba(37, 99, 235, 0.25);
 }
 
+.trans-carrier-pill.is-zrexpress {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+  border: 1px solid rgba(234, 88, 12, 0.28);
+}
+
 html.dark .trans-carrier-pill,
 .dark .trans-carrier-pill {
   background: rgba(168, 85, 247, 0.22);
@@ -7304,6 +7320,13 @@ html.dark .trans-carrier-pill.is-ecotrack,
   background: rgba(37, 99, 235, 0.22);
   color: #93c5fd;
   border-color: rgba(96, 165, 250, 0.35);
+}
+
+html.dark .trans-carrier-pill.is-zrexpress,
+.dark .trans-carrier-pill.is-zrexpress {
+  background: rgba(234, 88, 12, 0.24);
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.4);
 }
 
 /* Topbar Quick Pills */
@@ -7396,6 +7419,12 @@ html.dark .topbar-pill-mobile .topbar-pill-icon,
   background: #2563eb;
   color: #ffffff;
   border-color: #2563eb;
+}
+
+.modal-carrier-btn.is-zrexpress {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
 }
 
 html.dark .modal-carrier-link-box,
@@ -13464,8 +13493,15 @@ html.dark .fin-callback-box {
   color: #2563eb;
 }
 
+.gcome-carrier-mini-pill.is-zr-active {
+  background: rgba(234, 88, 12, 0.16);
+  border-color: rgba(234, 88, 12, 0.5);
+  color: #ea580c;
+}
+
 [data-theme="dark"] .gcome-carrier-mini-pill.is-ecom-active { color: #34d399; }
 [data-theme="dark"] .gcome-carrier-mini-pill.is-eco-active { color: #60a5fa; }
+[data-theme="dark"] .gcome-carrier-mini-pill.is-zr-active { color: #fdba74; }
 
 @media (max-width: 720px) {
   .gcome-arch-hero {

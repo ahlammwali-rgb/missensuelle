@@ -706,9 +706,20 @@ function AdminPageContent() {
     staleTime: 300000,
     retry: false,
   });
+  const zrexpressStatusQuery = trpc.zrexpress.status.useQuery(undefined, {
+    refetchInterval: 300000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    staleTime: 300000,
+    retry: false,
+  });
   const ecomShipments = useMemo(() => ecomStatusQuery.data?.shipments || {}, [ecomStatusQuery.data]);
   const ecoShipments = useMemo(() => ecotrackStatusQuery.data?.shipments || {}, [ecotrackStatusQuery.data]);
-  const shipments = useMemo(() => ({ ...ecomShipments, ...ecoShipments }), [ecomShipments, ecoShipments]);
+  const zrShipments = useMemo(() => zrexpressStatusQuery.data?.shipments || {}, [zrexpressStatusQuery.data]);
+  const shipments = useMemo(
+    () => ({ ...ecomShipments, ...ecoShipments, ...zrShipments }),
+    [ecomShipments, ecoShipments, zrShipments]
+  );
 
   const activeEcomTrackings = useMemo(
     () => prioritizeTrackings(ecomShipments, orderById),
@@ -718,6 +729,11 @@ function AdminPageContent() {
   const activeEcoTrackings = useMemo(
     () => prioritizeTrackings(ecoShipments, orderById),
     [ecoShipments, orderById]
+  );
+
+  const activeZrTrackings = useMemo(
+    () => prioritizeTrackings(zrShipments, orderById),
+    [zrShipments, orderById]
   );
 
   const trackingBatchQuery = trpc.ecom.trackBatch.useQuery(
@@ -742,14 +758,26 @@ function AdminPageContent() {
       retry: false,
     }
   );
+  const zrexpressBatchQuery = trpc.zrexpress.trackBatch.useQuery(
+    { trackings: activeZrTrackings },
+    {
+      enabled: activeZrTrackings.length > 0,
+      refetchInterval: 360000,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: false,
+      staleTime: 360000,
+      retry: false,
+    }
+  );
 
   const trackingMap = useMemo(
     () =>
       ({
         ...(trackingBatchQuery.data || {}),
         ...(ecotrackBatchQuery.data || {}),
+        ...(zrexpressBatchQuery.data || {}),
       }) as Record<string, CarrierTrackingSummary>,
-    [trackingBatchQuery.data, ecotrackBatchQuery.data]
+    [trackingBatchQuery.data, ecotrackBatchQuery.data, zrexpressBatchQuery.data]
   );
   const knownSituationsRef = useRef<Map<string, string>>(new Map());
   const initialSituationsLoadedRef = useRef(false);
@@ -845,7 +873,7 @@ function AdminPageContent() {
         knownSituationsRef.current.set(tracking, currentCat);
       }
     }
-  }, [trackingBatchQuery.data, ecotrackBatchQuery.data, trackingMap, shipments, orderById]);
+  }, [trackingBatchQuery.data, ecotrackBatchQuery.data, zrexpressBatchQuery.data, trackingMap, shipments, orderById]);
 
   useEffect(() => {
     if (ordersQuery.isLoading || ordersQuery.error) return;
@@ -1115,7 +1143,7 @@ function AdminPageContent() {
     }
   };
 
-  const handleSetCarrierAsync = async (id: string, carrier: "ecom" | "ecotrack") => {
+  const handleSetCarrierAsync = async (id: string, carrier: "ecom" | "ecotrack" | "zrexpress") => {
     const o = orderById.get(id);
     if (!o) return;
     try {
@@ -1124,7 +1152,9 @@ function AdminPageContent() {
       notify(
         carrier === "ecotrack"
           ? `📦 Commande ${id} liée à DHD (EcoTrack)`
-          : `🚚 Commande ${id} liée à E-com Delivery`
+          : carrier === "zrexpress"
+            ? `⚡ Commande ${id} liée à ZR Express`
+            : `🚚 Commande ${id} liée à E-com Delivery`
       );
     } catch (error) {
       notify(error instanceof Error ? error.message : "Impossible de lier le transporteur", "urgent");
@@ -1207,7 +1237,7 @@ function AdminPageContent() {
       onError: error => notify(error.message || "Impossible de créer la commande", "urgent"),
     });
   };
-  const handleSetCarrier = (id: string, carrier: "ecom" | "ecotrack") => {
+  const handleSetCarrier = (id: string, carrier: "ecom" | "ecotrack" | "zrexpress") => {
     const o = orderById.get(id);
     if (!o) return;
     setOrderCarrier.mutate(
@@ -1218,7 +1248,9 @@ function AdminPageContent() {
           notify(
             carrier === "ecotrack"
               ? `📦 Commande ${id} liée à DHD (EcoTrack)`
-              : `🚚 Commande ${id} liée à E-com Delivery`
+              : carrier === "zrexpress"
+                ? `⚡ Commande ${id} liée à ZR Express`
+                : `🚚 Commande ${id} liée à E-com Delivery`
           );
         },
         onError: error => notify(error.message || "Impossible de lier le transporteur", "urgent"),
@@ -1438,7 +1470,7 @@ function AdminPageContent() {
     </div>
   );
 
-  return <div className="admin-shell gcome-shell"><aside className="admin-sidebar"><div className="admin-brand-mobile-row"><Link href="/" className="wordmark admin-wordmark gcome-logo-link"><img src="/gcome-dash-brand.png" alt="Gcome — Vendez · Gérez · Suivez" className="gcome-dash-brand-img" /><span className="gcome-dash-brand-dark-fallback"><GcomeBrand compact crownAbove hideBag /></span></Link><div className="admin-mobile-quick-top"><button type="button" className="neo-darkmode-btn mobile-top-theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Passer en Mode Clair" : "Passer en Mode Sombre"} aria-label="Basculer Mode Clair / Sombre">{theme === "dark" ? (<><Sun size={13} className="neo-sun-glow" /><span>Clair</span></>) : (<><Moon size={13} className="neo-moon-glow" /><span>Dark</span></>)}</button><button type="button" className={`neo-darkmode-btn gcome-mobile-bell-btn ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} title="Centre de notifications" aria-label="Notifications"><Bell size={14} />{notifUnreadCount > 0 && <span className="gcome-mobile-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button><button type="button" onClick={() => setIsProfileModalOpen(true)} title="Mon profil, salaire & commissions" aria-label="Mon profil et commissions" className="gcome-profile-pill"><span>{currentActorName.slice(0, 2).toUpperCase()}</span>{activeNewCount > 0 && <span className="gcome-avatar-count">{activeNewCount}</span>}</button></div></div><button type="button" className="admin-user gcome-sidebar-shop-card" onClick={() => setIsProfileModalOpen(true)} title="Voir mon salaire, évolution & commissions"><div className="admin-avatar">{currentActorName.slice(0, 2).toUpperCase()}</div><div><strong>{currentActorName}</strong><span>{isOwner ? "Boutique Active • Voir profil" : "Confirmateur • Voir salaire"}</span></div></button><nav className="admin-nav"><span className="admin-nav-label">Espace Boutique</span><button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><LayoutDashboard size={18} />Vue d'ensemble</button>{isOwner && <button className={section === "finance" ? "active" : ""} onClick={() => go("finance")}><Wallet size={18} />Finance IA <b className="nav-badge-purple">PRO</b></button>}<button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><ClipboardList size={18} />Commandes Actives <b>{activeNewCount}</b></button><button className={section === "staff" ? "active" : ""} onClick={() => go("staff")}><Users size={18} />Confirmateurs & Salaires</button><button className={section === "transferred" ? "active" : ""} onClick={() => go("transferred")}><Truck size={18} />Transférées <b className="nav-badge-purple">{transferredCount}</b></button><button className={section === "abandoned" ? "active" : ""} onClick={() => go("abandoned")}><ClipboardList size={18} />Commandes abandonnées <b>{abandonedCount === undefined ? "—" : abandonedCount}</b></button><button className={section === "sheet" ? "active" : ""} onClick={() => go("sheet")}><FileSpreadsheet size={18} />Google Sheets</button><button className={section === "ecom" ? "active" : ""} onClick={() => go("ecom")}><Truck size={18} />E-com & DHD <b>{confirmedCount}</b></button><button className={section === "returns" ? "active" : ""} onClick={() => go("returns")}><RotateCcw size={18} />Retours & Stocks</button><button className={section === "archives" ? "active" : ""} onClick={() => go("archives")}><Archive size={18} />Dispatch, Roulette &amp; Archives {archivedCount > 0 && <b>{archivedCount}</b>}</button><button className={section === "catalogue" ? "active" : ""} onClick={() => go("catalogue")}><Package size={18} />Catalogue & Studio IA <b>{catalogCount}</b></button><button onClick={() => go("catalogue")}><Users size={18} />Stocks</button><span className="admin-nav-label">Réglages</span><button onClick={() => go("staff")}><BarChart3 size={18} />Rapports & Performances</button>{isOwner && <button className={section === "billing" ? "active" : ""} onClick={() => go("billing")}><CreditCard size={18} />Abonnement <b className="nav-badge-purple">SAAS</b></button>}<button className={section === "settings" ? "active" : ""} onClick={() => go("settings")}><Settings2 size={18} />Pixels & paramètres</button></nav><Link href={gcomeHref("/")} className="back-store" style={{ marginBottom: 6 }}>✨ Site GCOME 3 en 1</Link><Link href="/" className="back-store">← Retour à la boutique</Link></aside><main className="admin-main"><header className="admin-topbar"><div><span className="eyebrow">{new Intl.DateTimeFormat("fr-DZ", { timeZone: "Africa/Algiers", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}</span><h1>{section === "billing" ? "Abonnement GCOME & SaaS" : section === "finance" ? "Finance IA & Rentabilité Nette" : section === "staff" ? "Confirmateurs, Salaires & Journal d'Activité" : section === "transferred" ? "Commandes Transférées & Suivi" : section === "returns" ? "Gestion des Retours & Stocks" : section === "archives" ? "Commandes Archivées & Roulette NRP" : section === "catalogue" ? "Studio Produits & Landing Pages" : section === "ecom" ? "E-com Delivery & DHD (EcoTrack)" : section === "sheet" ? "Google Sheets" : section === "settings" ? "Pixels & paramètres" : section === "abandoned" ? "Commandes abandonnées" : `Bonjour, ${currentActorName} 👑`}</h1></div><div className="admin-top-actions">
+  return <div className="admin-shell gcome-shell"><aside className="admin-sidebar"><div className="admin-brand-mobile-row"><Link href="/" className="wordmark admin-wordmark gcome-logo-link"><img src="/gcome-dash-brand.png" alt="Gcome — Vendez · Gérez · Suivez" className="gcome-dash-brand-img" /><span className="gcome-dash-brand-dark-fallback"><GcomeBrand compact crownAbove hideBag /></span></Link><div className="admin-mobile-quick-top"><button type="button" className="neo-darkmode-btn mobile-top-theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Passer en Mode Clair" : "Passer en Mode Sombre"} aria-label="Basculer Mode Clair / Sombre">{theme === "dark" ? (<><Sun size={13} className="neo-sun-glow" /><span>Clair</span></>) : (<><Moon size={13} className="neo-moon-glow" /><span>Dark</span></>)}</button><button type="button" className={`neo-darkmode-btn gcome-mobile-bell-btn ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} title="Centre de notifications" aria-label="Notifications"><Bell size={14} />{notifUnreadCount > 0 && <span className="gcome-mobile-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button><button type="button" onClick={() => setIsProfileModalOpen(true)} title="Mon profil, salaire & commissions" aria-label="Mon profil et commissions" className="gcome-profile-pill"><span>{currentActorName.slice(0, 2).toUpperCase()}</span>{activeNewCount > 0 && <span className="gcome-avatar-count">{activeNewCount}</span>}</button></div></div><button type="button" className="admin-user gcome-sidebar-shop-card" onClick={() => setIsProfileModalOpen(true)} title="Voir mon salaire, évolution & commissions"><div className="admin-avatar">{currentActorName.slice(0, 2).toUpperCase()}</div><div><strong>{currentActorName}</strong><span>{isOwner ? "Boutique Active • Voir profil" : "Confirmateur • Voir salaire"}</span></div></button><nav className="admin-nav"><span className="admin-nav-label">Espace Boutique</span><button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><LayoutDashboard size={18} />Vue d'ensemble</button>{isOwner && <button className={section === "finance" ? "active" : ""} onClick={() => go("finance")}><Wallet size={18} />Finance IA <b className="nav-badge-purple">PRO</b></button>}<button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><ClipboardList size={18} />Commandes Actives <b>{activeNewCount}</b></button><button className={section === "staff" ? "active" : ""} onClick={() => go("staff")}><Users size={18} />Confirmateurs & Salaires</button><button className={section === "transferred" ? "active" : ""} onClick={() => go("transferred")}><Truck size={18} />Transférées <b className="nav-badge-purple">{transferredCount}</b></button><button className={section === "abandoned" ? "active" : ""} onClick={() => go("abandoned")}><ClipboardList size={18} />Commandes abandonnées <b>{abandonedCount === undefined ? "—" : abandonedCount}</b></button><button className={section === "sheet" ? "active" : ""} onClick={() => go("sheet")}><FileSpreadsheet size={18} />Google Sheets</button><button className={section === "ecom" ? "active" : ""} onClick={() => go("ecom")}><Truck size={18} />E-com, DHD & ZR <b>{confirmedCount}</b></button><button className={section === "returns" ? "active" : ""} onClick={() => go("returns")}><RotateCcw size={18} />Retours & Stocks</button><button className={section === "archives" ? "active" : ""} onClick={() => go("archives")}><Archive size={18} />Dispatch, Roulette &amp; Archives {archivedCount > 0 && <b>{archivedCount}</b>}</button><button className={section === "catalogue" ? "active" : ""} onClick={() => go("catalogue")}><Package size={18} />Catalogue & Studio IA <b>{catalogCount}</b></button><button onClick={() => go("catalogue")}><Users size={18} />Stocks</button><span className="admin-nav-label">Réglages</span><button onClick={() => go("staff")}><BarChart3 size={18} />Rapports & Performances</button>{isOwner && <button className={section === "billing" ? "active" : ""} onClick={() => go("billing")}><CreditCard size={18} />Abonnement <b className="nav-badge-purple">SAAS</b></button>}<button className={section === "settings" ? "active" : ""} onClick={() => go("settings")}><Settings2 size={18} />Pixels & paramètres</button></nav><Link href={gcomeHref("/")} className="back-store" style={{ marginBottom: 6 }}>✨ Site GCOME 3 en 1</Link><Link href="/" className="back-store">← Retour à la boutique</Link></aside><main className="admin-main"><header className="admin-topbar"><div><span className="eyebrow">{new Intl.DateTimeFormat("fr-DZ", { timeZone: "Africa/Algiers", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}</span><h1>{section === "billing" ? "Abonnement GCOME & SaaS" : section === "finance" ? "Finance IA & Rentabilité Nette" : section === "staff" ? "Confirmateurs, Salaires & Journal d'Activité" : section === "transferred" ? "Commandes Transférées & Suivi" : section === "returns" ? "Gestion des Retours & Stocks" : section === "archives" ? "Commandes Archivées & Roulette NRP" : section === "catalogue" ? "Studio Produits & Landing Pages" : section === "ecom" ? "E-com, DHD (EcoTrack) & ZR Express" : section === "sheet" ? "Google Sheets" : section === "settings" ? "Pixels & paramètres" : section === "abandoned" ? "Commandes abandonnées" : `Bonjour, ${currentActorName} 👑`}</h1></div><div className="admin-top-actions">
   <button type="button" className="neo-darkmode-btn" onClick={toggleTheme} title={theme === "dark" ? "Mode Clair" : "Mode Sombre"} aria-label="Basculer Mode Sombre">
   {theme === "dark" ? (
     <>
@@ -1700,7 +1732,7 @@ function AdminPageContent() {
             <GcomeMenuTruckIcon />
           </div>
           <div className="more-item-text">
-            <strong>E-com & DHD (EcoTrack)</strong>
+            <strong>E-com, DHD & ZR Express</strong>
             <small>Expédition et suivi transporteur</small>
           </div>
           <ChevronRight size={17} className="gcome-menu-chev" />
@@ -3912,14 +3944,17 @@ type OrderDetailsPayload = {
 type CarrierShippingRates = Record<string, ShippingRate>;
 
 function pickPreferredShippingRates(
-  carrier: "ecom" | "ecotrack" | undefined,
+  carrier: "ecom" | "ecotrack" | "zrexpress" | undefined,
   ecoRates: CarrierShippingRates | undefined,
   ecomRates: CarrierShippingRates | undefined,
+  zrRates?: CarrierShippingRates | undefined,
 ): CarrierShippingRates | undefined {
   const hasEco = Boolean(ecoRates && Object.keys(ecoRates).length > 0);
+  const hasZr = Boolean(zrRates && Object.keys(zrRates).length > 0);
   const hasEcom = Boolean(ecomRates && Object.keys(ecomRates).length > 0);
-  if (carrier === "ecom") return hasEcom ? ecomRates : hasEco ? ecoRates : undefined;
-  return hasEco ? ecoRates : hasEcom ? ecomRates : undefined;
+  if (carrier === "ecom") return hasEcom ? ecomRates : hasZr ? zrRates : hasEco ? ecoRates : undefined;
+  if (carrier === "zrexpress") return hasZr ? zrRates : hasEco ? ecoRates : hasEcom ? ecomRates : undefined;
+  return hasEco ? ecoRates : hasZr ? zrRates : hasEcom ? ecomRates : undefined;
 }
 
 function resolveWilayaShippingFee(
@@ -4169,7 +4204,7 @@ function OrderModal({
   onOpenPostpone?: () => void;
   onOpenCancel?: () => void;
   onSetNrpLevel?: (level: 1 | 2 | 3) => void;
-  onSetCarrier?: (carrier: "ecom" | "ecotrack") => void;
+  onSetCarrier?: (carrier: "ecom" | "ecotrack" | "zrexpress") => void;
   onUpdate: (id: string, status: OrderStatus) => void;
   onSaveDetails: (dbId: number, updates: OrderDetailsPayload) => Promise<CheckoutOrder | null>;
   onDelete: (dbId: number) => void;
@@ -4224,8 +4259,13 @@ function OrderModal({
   const availableColors = useMemo(() => getColorsForProduct(selectedCatalogProduct), [selectedCatalogProduct]);
   const secondAvailableColors = useMemo(() => getColorsForProduct(secondCatalogProduct), [secondCatalogProduct]);
 
-  // Tarifs de livraison DHD (EcoTrack) et E-com Delivery selon la wilaya
+  // Tarifs de livraison DHD (EcoTrack), ZR Express et E-com Delivery selon la wilaya
   const ecotrackFeesQuery = trpc.ecotrack.fees.useQuery(undefined, {
+    retry: false,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const zrexpressFeesQuery = trpc.zrexpress.fees.useQuery(undefined, {
     retry: false,
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -4236,8 +4276,14 @@ function OrderModal({
     refetchOnWindowFocus: false,
   });
   const preferredRates = useMemo(
-    () => pickPreferredShippingRates(order.carrier, ecotrackFeesQuery.data?.rates, ecomRatesQuery.data?.rates),
-    [order.carrier, ecotrackFeesQuery.data?.rates, ecomRatesQuery.data?.rates]
+    () =>
+      pickPreferredShippingRates(
+        order.carrier,
+        ecotrackFeesQuery.data?.rates,
+        ecomRatesQuery.data?.rates,
+        zrexpressFeesQuery.data?.rates
+      ),
+    [order.carrier, ecotrackFeesQuery.data?.rates, ecomRatesQuery.data?.rates, zrexpressFeesQuery.data?.rates]
   );
 
   // Conserve le frais de livraison d'origine de la commande à l'ouverture
@@ -5288,6 +5334,13 @@ function OrderModal({
               >
                 📦 DHD (EcoTrack)
               </button>
+              <button
+                type="button"
+                className={`modal-carrier-btn${order.carrier === "zrexpress" ? " is-zrexpress" : ""}`}
+                onClick={() => onSetCarrier("zrexpress")}
+              >
+                ⚡ ZR Express
+              </button>
             </div>
           </div>
         )}
@@ -5504,6 +5557,11 @@ function CreateOrderModal({
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+  const zrexpressFeesQuery = trpc.zrexpress.fees.useQuery(undefined, {
+    retry: false,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
   const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
     retry: false,
     staleTime: 10 * 60 * 1000,
@@ -5513,9 +5571,14 @@ function CreateOrderModal({
   const computedShippingFee = useMemo(() => {
     if (!wilaya) return 0;
     const ids = hasSecondProduct ? [productId, secondProductId] : [productId];
-    const rates = pickPreferredShippingRates(undefined, ecotrackFeesQuery.data?.rates, ratesQuery.data?.rates);
+    const rates = pickPreferredShippingRates(
+      undefined,
+      ecotrackFeesQuery.data?.rates,
+      ratesQuery.data?.rates,
+      zrexpressFeesQuery.data?.rates
+    );
     return resolveWilayaShippingFee(rates, wilaya, commune, delivery, ids) ?? 0;
-  }, [wilaya, commune, delivery, productId, secondProductId, hasSecondProduct, ecotrackFeesQuery.data?.rates, ratesQuery.data?.rates]);
+  }, [wilaya, commune, delivery, productId, secondProductId, hasSecondProduct, ecotrackFeesQuery.data?.rates, zrexpressFeesQuery.data?.rates, ratesQuery.data?.rates]);
 
   const firstGoods = computeProductGoodsPrice(selectedCatalogProduct, quantity);
   const secondGoods = hasSecondProduct ? computeProductGoodsPrice(secondCatalogProduct, secondQuantity) : 0;

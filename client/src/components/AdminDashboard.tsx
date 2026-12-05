@@ -59,7 +59,7 @@ type Props = {
   onExport: () => void;
   onCreateOrder?: () => void;
   onUpdateStatus?: (id: string, status: OrderStatus) => void;
-  onSetCarrier?: (id: string, carrier: "ecom" | "ecotrack") => void;
+  onSetCarrier?: (id: string, carrier: "ecom" | "ecotrack" | "zrexpress") => void;
   heroBanner?: ReactNode;
   stockPanel: ReactNode;
   visitAnalytics?: VisitAnalyticsData;
@@ -1166,6 +1166,13 @@ export function AdminDashboard({
                         onClick={() => onSetCarrier(order.id, "ecotrack")}
                       >
                         📦 DHD (EcoTrack)
+                      </button>
+                      <button
+                        type="button"
+                        className={`aoc-btn gcome-carrier-pill ${order.carrier === "zrexpress" ? "is-zrexpress" : ""}`}
+                        onClick={() => onSetCarrier(order.id, "zrexpress")}
+                      >
+                        ⚡ ZR Express
                       </button>
                     </div>
                   )}

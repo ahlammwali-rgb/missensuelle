@@ -56,7 +56,7 @@ export const submitOrderSchema = z.object({ token: z.string().uuid(), payload: c
 export const discardDraftSchema = z.object({ token: z.string().uuid(), revision: z.number().int().min(1).max(2147483647) });
 export const recoveryStatusSchema = z.enum(["new", "called", "ignored"]);
 export const checkoutOrderStatusSchema = z.enum(["nouvelle", "confirmee", "annulee", "reportee", "ne_repond_pas", "transferee"]);
-export const orderCarrierSchema = z.enum(["ecom", "ecotrack"]);
+export const orderCarrierSchema = z.enum(["ecom", "ecotrack", "zrexpress"]);
 export type OrderCarrier = z.infer<typeof orderCarrierSchema>;
 
 export const updateOrderDetailsSchema = z.object({

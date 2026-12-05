@@ -95,6 +95,7 @@ const trpcClient = trpc.createClient({
           op.path.startsWith("admin.") ||
           op.path.startsWith("ecom.") ||
           op.path.startsWith("ecotrack.") ||
+          op.path.startsWith("zrexpress.") ||
           op.path.startsWith("googleSheet.")
         );
       },

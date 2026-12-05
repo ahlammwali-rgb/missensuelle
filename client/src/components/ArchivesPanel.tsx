@@ -36,7 +36,7 @@ type Props = {
     mode?: "specific" | "round_robin"
   ) => Promise<void> | void;
   onArchiveOrders: (dbIds: number[], archived: boolean) => Promise<void> | void;
-  onSetCarrier?: (orderId: string, carrier: "ecom" | "ecotrack") => Promise<void> | void;
+  onSetCarrier?: (orderId: string, carrier: "ecom" | "ecotrack" | "zrexpress") => Promise<void> | void;
   onOpenOrderHistory: (order: CheckoutOrder) => void;
   onOpenOrderEdit: (order: CheckoutOrder) => void;
   onCallOrder: (order: CheckoutOrder) => void;
@@ -106,7 +106,7 @@ export function ArchivesPanel({
   const [dispatchFilter, setDispatchFilter] = useState<DispatchSubFilter>("all");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [manualStaffId, setManualStaffId] = useState<string>(staffList[0]?.id || "__round_robin__");
-  const [manualCarrier, setManualCarrier] = useState<"" | "ecom" | "ecotrack">("");
+  const [manualCarrier, setManualCarrier] = useState<"" | "ecom" | "ecotrack" | "zrexpress">("");
   const [isBusy, setIsBusy] = useState(false);
 
   const settings: DispatchSettings = dispatchSettings ?? {
@@ -760,12 +760,13 @@ export function ArchivesPanel({
               <select
                 className="gcome-dispatch-select"
                 value={manualCarrier}
-                onChange={e => setManualCarrier(e.target.value as "" | "ecom" | "ecotrack")}
+                onChange={e => setManualCarrier(e.target.value as "" | "ecom" | "ecotrack" | "zrexpress")}
                 aria-label="Choisir la société de livraison"
               >
                 <option value="">🚚 Livreur : Ne pas modifier</option>
                 <option value="ecom">🚚 E-com Delivery</option>
                 <option value="ecotrack">📦 DHD (EcoTrack)</option>
+                <option value="zrexpress">⚡ ZR Express</option>
               </select>
             )}
 
@@ -958,6 +959,13 @@ export function ArchivesPanel({
                         onClick={() => void onSetCarrier(order.id, "ecotrack")}
                       >
                         📦 DHD
+                      </button>
+                      <button
+                        type="button"
+                        className={`gcome-carrier-mini-pill ${order.carrier === "zrexpress" ? "is-zr-active" : ""}`}
+                        onClick={() => void onSetCarrier(order.id, "zrexpress")}
+                      >
+                        ⚡ ZR
                       </button>
                     </div>
                   )}

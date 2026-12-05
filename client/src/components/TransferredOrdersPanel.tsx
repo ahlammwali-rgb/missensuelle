@@ -108,7 +108,7 @@ export function TransferredOrdersPanel({
 }: TransferredOrdersPanelProps) {
   const [search, setSearch] = useState("");
   const [filterSituation, setFilterSituation] = useState<TransferredFilterKey>("all");
-  const [filterCarrier, setFilterCarrier] = useState<"all" | "ecotrack" | "ecom" | "other">("all");
+  const [filterCarrier, setFilterCarrier] = useState<"all" | "ecotrack" | "zrexpress" | "ecom" | "other">("all");
   const [lastSyncAt, setLastSyncAt] = useState<string>(() =>
     new Date().toLocaleTimeString("fr-DZ", { hour: "2-digit", minute: "2-digit" })
   );
@@ -168,10 +168,20 @@ export function TransferredOrdersPanel({
     refetchOnMount: true,
     staleTime: 30000,
   });
+  const zrexpressStatusQuery = trpc.zrexpress.status.useQuery(undefined, {
+    refetchOnWindowFocus: false,
+    refetchOnMount: true,
+    staleTime: 30000,
+  });
   const ecomShipments = useMemo(() => ecomStatusQuery.data?.shipments || {}, [ecomStatusQuery.data]);
   const ecoShipments = useMemo(() => ecotrackStatusQuery.data?.shipments || {}, [ecotrackStatusQuery.data]);
+  const zrShipments = useMemo(() => zrexpressStatusQuery.data?.shipments || {}, [zrexpressStatusQuery.data]);
   const ecoCarrierName = ecotrackStatusQuery.data?.label || "DHD (EcoTrack)";
-  const shipments = useMemo(() => ({ ...ecomShipments, ...ecoShipments }), [ecomShipments, ecoShipments]);
+  const zrCarrierName = zrexpressStatusQuery.data?.label || "ZR Express";
+  const shipments = useMemo(
+    () => ({ ...ecomShipments, ...ecoShipments, ...zrShipments }),
+    [ecomShipments, ecoShipments, zrShipments]
+  );
 
   // Filter transferred orders
   const transferredOrders = useMemo(() => {
@@ -181,22 +191,26 @@ export function TransferredOrdersPanel({
   }, [orders, shipments]);
 
   // Extract tracking numbers split per carrier (trimmed)
-  const { ecomTrackings, ecoTrackings } = useMemo(() => {
+  const { ecomTrackings, ecoTrackings, zrTrackings } = useMemo(() => {
     const ecomList: string[] = [];
     const ecoList: string[] = [];
+    const zrList: string[] = [];
     for (const o of transferredOrders) {
       const ecoSh = ecoShipments[o.id];
+      const zrSh = zrShipments[o.id];
       const ecomSh = ecomShipments[o.id];
       if (ecoSh?.tracking?.trim()) ecoList.push(ecoSh.tracking.trim());
+      else if (zrSh?.tracking?.trim()) zrList.push(zrSh.tracking.trim());
       else if (ecomSh?.tracking?.trim()) ecomList.push(ecomSh.tracking.trim());
     }
     return {
       ecomTrackings: Array.from(new Set(ecomList)),
       ecoTrackings: Array.from(new Set(ecoList)),
+      zrTrackings: Array.from(new Set(zrList)),
     };
-  }, [transferredOrders, ecomShipments, ecoShipments]);
+  }, [transferredOrders, ecomShipments, ecoShipments, zrShipments]);
 
-  // Batch tracking queries (E-com + EcoTrack) — utilisent le cache serveur 3 min pour éviter les 429
+  // Batch tracking queries (E-com + EcoTrack + ZR Express) — utilisent le cache serveur 3 min pour éviter les 429
   const trackingQuery = trpc.ecom.trackBatch.useQuery(
     { trackings: ecomTrackings },
     {
@@ -211,6 +225,16 @@ export function TransferredOrdersPanel({
     { trackings: ecoTrackings },
     {
       enabled: ecoTrackings.length > 0,
+      refetchInterval: 120000,
+      refetchOnMount: true,
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
+    }
+  );
+  const zrexpressTrackingQuery = trpc.zrexpress.trackBatch.useQuery(
+    { trackings: zrTrackings },
+    {
+      enabled: zrTrackings.length > 0,
       refetchInterval: 120000,
       refetchOnMount: true,
       staleTime: 60000,
@@ -232,15 +256,29 @@ export function TransferredOrdersPanel({
       }
     },
   });
+  const zrexpressRefreshMutation = trpc.zrexpress.refreshBatch.useMutation({
+    onSuccess: data => {
+      if (zrTrackings.length > 0) {
+        utils.zrexpress.trackBatch.setData({ trackings: zrTrackings }, data);
+      }
+    },
+  });
 
   const handleForceRefreshAll = async () => {
     setIsManualRefreshing(true);
     syncedDeliveredIdsRef.current.clear();
     try {
-      await Promise.all([ecomStatusQuery.refetch(), ecotrackStatusQuery.refetch()]);
+      await Promise.all([
+        ecomStatusQuery.refetch(),
+        ecotrackStatusQuery.refetch(),
+        zrexpressStatusQuery.refetch(),
+      ]);
       await Promise.all([
         ecoTrackings.length > 0
           ? ecotrackRefreshMutation.mutateAsync({ trackings: ecoTrackings })
+          : Promise.resolve(null),
+        zrTrackings.length > 0
+          ? zrexpressRefreshMutation.mutateAsync({ trackings: zrTrackings })
           : Promise.resolve(null),
         ecomTrackings.length > 0
           ? ecomRefreshMutation.mutateAsync({ trackings: ecomTrackings })
@@ -262,28 +300,39 @@ export function TransferredOrdersPanel({
       ({
         ...(trackingQuery.data || {}),
         ...(ecotrackTrackingQuery.data || {}),
+        ...(zrexpressTrackingQuery.data || {}),
       }) as Record<string, TrackingData>,
-    [trackingQuery.data, ecotrackTrackingQuery.data]
+    [trackingQuery.data, ecotrackTrackingQuery.data, zrexpressTrackingQuery.data]
   );
   const isTrackingFetching =
     isManualRefreshing ||
     trackingQuery.isFetching ||
     ecotrackTrackingQuery.isFetching ||
+    zrexpressTrackingQuery.isFetching ||
     ecomRefreshMutation.isPending ||
     ecotrackRefreshMutation.isPending ||
+    zrexpressRefreshMutation.isPending ||
     syncDeliveriesMutation.isPending;
 
-  const getOrderCarrier = (o: CheckoutOrder): "ecotrack" | "ecom" | "other" => {
+  const getOrderCarrier = (o: CheckoutOrder): "ecotrack" | "zrexpress" | "ecom" | "other" => {
     if (ecoShipments[o.id] || o.carrier === "ecotrack") return "ecotrack";
+    if (zrShipments[o.id] || o.carrier === "zrexpress") return "zrexpress";
     if (ecomShipments[o.id] || o.carrier === "ecom") return "ecom";
     return "other";
+  };
+
+  const resolveOrderShipment = (o: CheckoutOrder) => {
+    const c = getOrderCarrier(o);
+    if (c === "ecotrack") return ecoShipments[o.id] || shipments[o.id];
+    if (c === "zrexpress") return zrShipments[o.id] || shipments[o.id];
+    return ecomShipments[o.id] || shipments[o.id];
   };
 
   useEffect(() => {
     if (!onRefreshOrders) return;
     let needsRefresh = false;
     for (const o of transferredOrders) {
-      const sh = ecoShipments[o.id] || ecomShipments[o.id] || shipments[o.id];
+      const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       if (!trk) continue;
       const deliveredNow = isCarrierTrackingDelivered(trk);
@@ -321,11 +370,17 @@ export function TransferredOrdersPanel({
     }
   };
 
-  const copyParcelSlip = (order: CheckoutOrder, tracking?: string, isEcoTrack?: boolean) => {
+  const copyParcelSlip = (order: CheckoutOrder, tracking?: string, carrierType?: "ecotrack" | "zrexpress" | "ecom" | "other") => {
+    const carrierTag =
+      carrierType === "ecotrack"
+        ? ecoCarrierName
+        : carrierType === "zrexpress"
+          ? zrCarrierName
+          : "E-com";
     const text = [
       `📦 COLIS MISS SENSUELLE`,
       `N° Commande: ${order.id}`,
-      tracking ? `N° Suivi ${isEcoTrack ? "EcoTrack" : "E-com"}: ${tracking}` : null,
+      tracking ? `N° Suivi ${carrierTag}: ${tracking}` : null,
       `Destinataire: ${order.customer}`,
       `Téléphone: ${order.phone}`,
       `Wilaya/Commune: ${order.wilaya} - ${order.commune}`,
@@ -349,29 +404,30 @@ export function TransferredOrdersPanel({
 
   const carrierCounts = useMemo(() => {
     let ecotrack = 0;
+    let zrexpress = 0;
     let ecom = 0;
     let other = 0;
     for (const o of transferredOrders) {
       const c = getOrderCarrier(o);
       if (c === "ecotrack") ecotrack++;
+      else if (c === "zrexpress") zrexpress++;
       else if (c === "ecom") ecom++;
       else other++;
     }
-    return { all: transferredOrders.length, ecotrack, ecom, other };
-  }, [transferredOrders, ecoShipments, ecomShipments]);
+    return { all: transferredOrders.length, ecotrack, zrexpress, ecom, other };
+  }, [transferredOrders, ecoShipments, zrShipments, ecomShipments]);
 
   // Compute per-order inspection & history metrics once
   const inspectionMap = useMemo(() => {
     const map = new Map<string, OrderHistoryInspection>();
     const nowMs = Date.now();
     for (const o of transferredOrders) {
-      const isEco = Boolean(ecoShipments[o.id]) || o.carrier === "ecotrack";
-      const sh = isEco ? (ecoShipments[o.id] || shipments[o.id]) : (ecomShipments[o.id] || shipments[o.id]);
+      const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       map.set(o.id, inspectOrderCarrierHistory(o, trk, sh?.at, nowMs));
     }
     return map;
-  }, [transferredOrders, ecoShipments, ecomShipments, shipments, trackingMap]);
+  }, [transferredOrders, ecoShipments, zrShipments, ecomShipments, shipments, trackingMap]);
 
   // Aggregate step-based & financial analytics from carrier history
   const analytics = useMemo(
@@ -402,8 +458,7 @@ export function TransferredOrdersPanel({
     });
 
     const activityTs = (o: CheckoutOrder): number => {
-      const isEco = Boolean(ecoShipments[o.id]) || o.carrier === "ecotrack";
-      const sh = isEco ? (ecoShipments[o.id] || shipments[o.id]) : (ecomShipments[o.id] || shipments[o.id]);
+      const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       const latest = getLatestCarrierHistoryStep(trk);
       const scanMs = latest?.date ? parseCarrierTimestamp(latest.date) : null;
@@ -487,8 +542,7 @@ export function TransferredOrdersPanel({
     ];
 
     const rows = sourceOrders.map(o => {
-      const isEco = Boolean(ecoShipments[o.id]) || o.carrier === "ecotrack";
-      const sh = isEco ? (ecoShipments[o.id] || shipments[o.id]) : (ecomShipments[o.id] || shipments[o.id]);
+      const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       return [
         o.id,
@@ -530,8 +584,7 @@ export function TransferredOrdersPanel({
   const copySelectedTrackingList = () => {
     if (selectedOrdersList.length === 0) return;
     const lines = selectedOrdersList.map(o => {
-      const isEco = Boolean(ecoShipments[o.id]) || o.carrier === "ecotrack";
-      const sh = isEco ? (ecoShipments[o.id] || shipments[o.id]) : (ecomShipments[o.id] || shipments[o.id]);
+      const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       const badge = getStatusBadge(trk, o);
       return `${o.id} | ${sh?.tracking || "Sans tracking"} | ${o.customer} (${o.phone}) | ${o.wilaya} | ${formatDZD(o.total)} | ${badge.label}`;
@@ -589,7 +642,11 @@ export function TransferredOrdersPanel({
   };
 
   const hasActiveFilters = filterSituation !== "all" || filterCarrier !== "all" || Boolean(search.trim());
-  const latestDataUpdatedMs = Math.max(trackingQuery.dataUpdatedAt || 0, ecotrackTrackingQuery.dataUpdatedAt || 0);
+  const latestDataUpdatedMs = Math.max(
+    trackingQuery.dataUpdatedAt || 0,
+    ecotrackTrackingQuery.dataUpdatedAt || 0,
+    zrexpressTrackingQuery.dataUpdatedAt || 0
+  );
   const syncClockText = latestDataUpdatedMs > 0
     ? new Date(latestDataUpdatedMs).toLocaleTimeString("fr-DZ", { hour: "2-digit", minute: "2-digit" })
     : lastSyncAt;
@@ -927,6 +984,7 @@ export function TransferredOrdersPanel({
               {[
                 { id: "all" as const, label: `Toutes (${carrierCounts.all})` },
                 { id: "ecotrack" as const, label: `🚚 ${ecoCarrierName} (${carrierCounts.ecotrack})` },
+                { id: "zrexpress" as const, label: `⚡ ${zrCarrierName} (${carrierCounts.zrexpress})` },
                 { id: "ecom" as const, label: `📦 E-com (${carrierCounts.ecom})` },
                 ...(carrierCounts.other > 0
                   ? [{ id: "other" as const, label: `📋 Autres (${carrierCounts.other})` }]
@@ -1076,10 +1134,8 @@ export function TransferredOrdersPanel({
       ) : (
         <div className="transferred-cards-grid">
           {filteredOrders.map(order => {
-            const isEcoTrack = Boolean(ecoShipments[order.id]) || order.carrier === "ecotrack";
-            const sh = isEcoTrack
-              ? (ecoShipments[order.id] || shipments[order.id])
-              : (ecomShipments[order.id] || shipments[order.id]);
+            const orderCarrier = getOrderCarrier(order);
+            const sh = resolveOrderShipment(order);
             const tracking = sh?.tracking?.trim();
             const trk = findTrackingData(trackingMap, tracking);
             const badge = getStatusBadge(trk, order);
@@ -1121,9 +1177,21 @@ export function TransferredOrdersPanel({
                         aria-label={`Sélectionner le colis ${order.id}`}
                       />
                       <span className="trans-order-id">{order.id}</span>
-                      <span className={`trans-carrier-pill${isEcoTrack ? " is-ecotrack" : ""}`}>
+                      <span
+                        className={`trans-carrier-pill${
+                          orderCarrier === "ecotrack"
+                            ? " is-ecotrack"
+                            : orderCarrier === "zrexpress"
+                              ? " is-zrexpress"
+                              : ""
+                        }`}
+                      >
                         <Truck size={10} />
-                        {isEcoTrack ? ecoCarrierName : "E-com"}
+                        {orderCarrier === "ecotrack"
+                          ? ecoCarrierName
+                          : orderCarrier === "zrexpress"
+                            ? zrCarrierName
+                            : "E-com"}
                       </span>
                       {tracking && (
                         <button
@@ -1248,7 +1316,7 @@ export function TransferredOrdersPanel({
                   <button
                     type="button"
                     className="trans-act-btn trans-act-copy"
-                    onClick={() => copyParcelSlip(order, tracking, isEcoTrack)}
+                    onClick={() => copyParcelSlip(order, tracking, orderCarrier)}
                     title="Copier les détails du bordereau"
                   >
                     <Copy size={13} />

@@ -180,6 +180,7 @@ export function FinancePanel({
     packagingPerParcelDzd: 0,
     ecomReturnFeeDzd: 0,
     dhdReturnFeeDzd: 50,
+    zrReturnFeeDzd: 0,
     chargeOutboundShippingOnReturn: false,
     includeStaffBaseSalary: true,
     autoSyncAdsEnabled: true,
@@ -906,8 +907,8 @@ export function FinancePanel({
                   <div className="fin-panel-card">
                     <div className="fin-panel-head">
                       <div>
-                        <h3>Transporteurs : DHD vs E-com</h3>
-                        <small>Taux livraison, retours ({data.settings.dhdReturnFeeDzd} / {data.settings.ecomReturnFeeDzd} DA) & trésorerie</small>
+                        <h3>Transporteurs : DHD vs ZR vs E-com</h3>
+                        <small>Taux livraison, retours ({data.settings.dhdReturnFeeDzd} / {data.settings.zrReturnFeeDzd} / {data.settings.ecomReturnFeeDzd} DA) & trésorerie</small>
                       </div>
                     </div>
                     <div className="fin-carriers-grid">
@@ -1621,6 +1622,17 @@ export function FinancePanel({
                           value={settingsDraft.dhdReturnFeeDzd}
                           onChange={e =>
                             setSettingsDraft(s => ({ ...s, dhdReturnFeeDzd: Number(e.target.value) || 0 }))
+                          }
+                        />
+                      </label>
+                      <label className="fin-field-row">
+                        <span>Frais retour ZR Express (DA)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={settingsDraft.zrReturnFeeDzd}
+                          onChange={e =>
+                            setSettingsDraft(s => ({ ...s, zrReturnFeeDzd: Number(e.target.value) || 0 }))
                           }
                         />
                       </label>

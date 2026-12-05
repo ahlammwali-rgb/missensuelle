@@ -676,15 +676,17 @@ export function updateMemoryOrderStatus(
 
 export async function setMemoryOrderCarrier(
   dbId: number,
-  carrier: "ecom" | "ecotrack",
+  carrier: "ecom" | "ecotrack" | "zrexpress",
   actor?: { actorId: string; actorName: string }
 ) {
   await loadStore();
   const found = memoryOrders.find(order => order.dbId === dbId);
   if (!found) throw new CheckoutValidationError("Commande introuvable");
   if (found.carrier !== carrier) {
-    const prevLabel = found.carrier === "ecotrack" ? "EcoTrack" : "E-com Delivery";
-    const nextLabel = carrier === "ecotrack" ? "EcoTrack" : "E-com Delivery";
+    const labelFor = (c?: string) =>
+      c === "ecotrack" ? "DHD / EcoTrack" : c === "zrexpress" ? "ZR Express" : "E-com Delivery";
+    const prevLabel = labelFor(found.carrier);
+    const nextLabel = labelFor(carrier);
     found.carrier = carrier;
     appendOrderHistory(found, {
       type: "edit",

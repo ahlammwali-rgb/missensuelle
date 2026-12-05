@@ -7,6 +7,7 @@ import { trpc } from "@/lib/trpc";
 import { adjustProductStock, formatDZD } from "@/lib/store-data";
 import { ParcelScannerModal } from "./ParcelScannerModal";
 import { EcoTrackPanel } from "./EcoTrackPanel";
+import { ZrExpressPanel } from "./ZrExpressPanel";
 
 type RowState = {
   selected: boolean;
@@ -35,7 +36,7 @@ export function EcomDeliveryPanel({
   const [apiKey, setApiKey] = useState("");
   const [apiToken, setApiToken] = useState("");
   const [editing, setEditing] = useState(false);
-  const [carrierTab, setCarrierTab] = useState<"ecom" | "ecotrack">("ecom");
+  const [carrierTab, setCarrierTab] = useState<"ecom" | "ecotrack" | "zrexpress">("ecom");
   const [showAllEcomConfirmed, setShowAllEcomConfirmed] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -46,11 +47,18 @@ export function EcomDeliveryPanel({
   const connected = Boolean(status?.configured && status.account);
   const stockAccount = Boolean(status?.configured && status.account?.stock);
   const linkedEcom = useMemo(
-    () => orders.filter(o => o.status === "confirmee" && !shipments[o.id] && o.carrier !== "ecotrack"),
+    () =>
+      orders.filter(
+        o => o.status === "confirmee" && !shipments[o.id] && o.carrier !== "ecotrack" && o.carrier !== "zrexpress"
+      ),
     [orders, shipments]
   );
   const linkedEcoTrackCount = useMemo(
     () => orders.filter(o => o.status === "confirmee" && o.carrier === "ecotrack").length,
+    [orders]
+  );
+  const linkedZrExpressCount = useMemo(
+    () => orders.filter(o => o.status === "confirmee" && o.carrier === "zrexpress").length,
     [orders]
   );
   const toShip = useMemo(
@@ -174,7 +182,7 @@ export function EcomDeliveryPanel({
 
   return (
     <section className="ecom-delivery-panel">
-      {/* Switcher Transporteurs : E-com Delivery | EcoTrack API */}
+      {/* Switcher Transporteurs : E-com Delivery | DHD / EcoTrack API | ZR Express API */}
       <div className="ecom-carrier-switcher">
         <button
           type="button"
@@ -190,10 +198,19 @@ export function EcomDeliveryPanel({
         >
           📦 DHD / EcoTrack API ({linkedEcoTrackCount})
         </button>
+        <button
+          type="button"
+          className={`ecom-carrier-switch-btn${carrierTab === "zrexpress" ? " is-active is-zrexpress" : ""}`}
+          onClick={() => setCarrierTab("zrexpress")}
+        >
+          ⚡ ZR Express API ({linkedZrExpressCount})
+        </button>
       </div>
 
       {carrierTab === "ecotrack" ? (
         <EcoTrackPanel orders={orders} notify={notify} onShipped={onShipped} />
+      ) : carrierTab === "zrexpress" ? (
+        <ZrExpressPanel orders={orders} notify={notify} onShipped={onShipped} />
       ) : (
         <>
       <div className="ecom-delivery-card">

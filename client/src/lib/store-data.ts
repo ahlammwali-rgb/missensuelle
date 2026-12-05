@@ -75,7 +75,7 @@ export type Order = {
   color?: string;
   size?: string;
   delivery?: "home" | "office";
-  carrier?: "ecom" | "ecotrack";
+  carrier?: "ecom" | "ecotrack" | "zrexpress";
   status: OrderStatus;
   nrpLevel?: 1 | 2 | 3;
   postponedUntil?: string | null;

@@ -68,12 +68,15 @@ export function ParcelScannerModal({
   const utils = trpc.useUtils();
   const ecomStatusQuery = trpc.ecom.status.useQuery(undefined, { refetchOnWindowFocus: false });
   const ecotrackStatusQuery = trpc.ecotrack.status.useQuery(undefined, { refetchOnWindowFocus: false });
+  const zrexpressStatusQuery = trpc.zrexpress.status.useQuery(undefined, { refetchOnWindowFocus: false });
   const shipments = {
     ...(ecomStatusQuery.data?.shipments || {}),
     ...(ecotrackStatusQuery.data?.shipments || {}),
+    ...(zrexpressStatusQuery.data?.shipments || {}),
   };
 
   const shipMutation = trpc.ecom.ship.useMutation();
+  const zrShipMutation = trpc.zrexpress.ship.useMutation();
   const markReturnMutation = trpc.admin.markReturnReceived.useMutation();
 
   // Keep references to latest props/state to avoid restarting camera on re-renders
@@ -161,22 +164,37 @@ export function ParcelScannerModal({
         }
 
         try {
-          const results = await shipMutation.mutateAsync({
-            confirmee: true,
-            items: [
-              {
-                orderId: matchedOrder.id,
-                stopdesk: matchedOrder.delivery === "office",
-                commune: matchedOrder.commune,
-                codeStopdesk: undefined,
-                refArticle: undefined,
-              },
-            ],
-          });
+          const isZr = matchedOrder.carrier === "zrexpress";
+          const results = isZr
+            ? await zrShipMutation.mutateAsync({
+                confirmee: true,
+                items: [
+                  {
+                    orderId: matchedOrder.id,
+                    deliveryMode: matchedOrder.delivery === "office" ? "office" : "home",
+                    commune: matchedOrder.commune,
+                    validateImmediately: true,
+                  },
+                ],
+              })
+            : await shipMutation.mutateAsync({
+                confirmee: true,
+                items: [
+                  {
+                    orderId: matchedOrder.id,
+                    stopdesk: matchedOrder.delivery === "office",
+                    commune: matchedOrder.commune,
+                    codeStopdesk: undefined,
+                    refArticle: undefined,
+                  },
+                ],
+              });
 
           const res = results[0];
           if (!res || !res.ok) {
-            throw new Error(res?.error || "Erreur de création du colis E-com Delivery");
+            throw new Error(
+              res?.error || `Erreur de création du colis ${isZr ? "ZR Express" : "E-com Delivery"}`
+            );
           }
 
           // Automatically decrement stock!
@@ -190,12 +208,13 @@ export function ParcelScannerModal({
             newStock: updatedProduct?.stock,
             productName: updatedProduct?.name || matchedOrder.product,
             qty,
-            message: `Colis prêt à expédier ! Stock mis à jour : -${qty}`,
+            message: `Colis prêt à expédier (${isZr ? "ZR Express" : "E-com"}) ! Stock mis à jour : -${qty}`,
             at: new Date().toLocaleTimeString("fr-DZ"),
           });
 
           notify(`🚀 ${matchedOrder.customer} expédié ! Tracking: ${res.tracking} · Stock ${updatedProduct?.stock ?? ""}`);
           await utils.ecom.status.invalidate();
+          await utils.zrexpress.status.invalidate();
           await utils.admin.orders.invalidate();
           onRefreshOrders?.();
         } catch (err) {
@@ -264,7 +283,7 @@ export function ParcelScannerModal({
       setManualInput("");
       if (inputRef.current) inputRef.current.focus();
     },
-    [shipMutation, markReturnMutation, notify, utils, onRefreshOrders]
+    [shipMutation, zrShipMutation, markReturnMutation, notify, utils, onRefreshOrders]
   );
 
   const handleProcessCodeRef = useRef(handleProcessCode);

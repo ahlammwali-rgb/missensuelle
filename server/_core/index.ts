@@ -19,6 +19,7 @@ import { syncAllCarrierDeliveries } from "../carrierSync";
 import { syncConfiguredAdPlatforms } from "../adPlatforms";
 import { getFinanceStateSnapshot } from "../financeStore";
 import { recordEcoTrackWebhookStatus } from "../ecotrackDelivery";
+import { recordZrWebhookStatus } from "../zrExpressDelivery";
 import { ensureVisitStoreReady, recordSiteVisit } from "../siteVisits";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
@@ -107,6 +108,38 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Webhook error" });
     }
   });
+  app.get("/api/zrexpress/webhook", (_req, res) => {
+    res.json({ ok: true, service: "zrexpress-webhook" });
+  });
+  app.post("/api/zrexpress/webhook", async (req, res) => {
+    try {
+      const payload = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+      const result = await recordZrWebhookStatus(payload);
+      if (result.ok && result.isDelivered) {
+        const orders = await listCheckoutOrders();
+        const target = result.orderId
+          ? orders.find(o => o.id === result.orderId)
+          : undefined;
+        if (target && !target.returnReceived) {
+          if (target.status !== "transferee") {
+            await restoreTransferredStatusFromCarrier(target.dbId, {
+              actorId: "webhook",
+              actorName: "ZR Express Webhook",
+            });
+          }
+          if (!target.isDelivered) {
+            await markOrderDelivered(target.dbId, true, {
+              actorId: "webhook",
+              actorName: "ZR Express Webhook",
+            });
+          }
+        }
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Webhook error" });
+    }
+  });
   // tRPC API (force no-store so live dashboard & visitor counts are never cached by mobile browsers/proxies)
   app.use(
     "/api/trpc",
@@ -136,7 +169,7 @@ async function startServer() {
     setTimeout(() => void ensureVisitStoreReady().catch(() => {}), 4_000).unref();
     const runCarrierAutoSync = async () => {
       try {
-        await syncAllCarrierDeliveries({ includeEcom: true, includeEcoTrack: true });
+        await syncAllCarrierDeliveries({ includeEcom: true, includeEcoTrack: true, includeZrExpress: true });
       } catch {
         // Ignore background sync failure
       }

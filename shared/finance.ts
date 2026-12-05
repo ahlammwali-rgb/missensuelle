@@ -143,6 +143,7 @@ export const financeSettingsPatchSchema = z.object({
   packagingPerParcelDzd: z.number().min(0).max(50000).optional(),
   ecomReturnFeeDzd: z.number().min(0).max(50000).optional(),
   dhdReturnFeeDzd: z.number().min(0).max(50000).optional(),
+  zrReturnFeeDzd: z.number().min(0).max(50000).optional(),
   chargeOutboundShippingOnReturn: z.boolean().optional(),
   includeStaffBaseSalary: z.boolean().optional(),
   autoSyncAdsEnabled: z.boolean().optional(),
@@ -155,6 +156,7 @@ export type FinanceSettings = {
   packagingPerParcelDzd: number;
   ecomReturnFeeDzd: number;
   dhdReturnFeeDzd: number;
+  zrReturnFeeDzd: number;
   chargeOutboundShippingOnReturn: boolean;
   includeStaffBaseSalary: boolean;
   autoSyncAdsEnabled: boolean;
@@ -166,6 +168,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   packagingPerParcelDzd: 0,
   ecomReturnFeeDzd: 0,
   dhdReturnFeeDzd: 50,
+  zrReturnFeeDzd: 0,
   chargeOutboundShippingOnReturn: false,
   includeStaffBaseSalary: true,
   autoSyncAdsEnabled: true,
@@ -341,7 +344,7 @@ export type FinanceWilayaSummary = {
 };
 
 export type FinanceCarrierSummary = {
-  carrier: "ecom" | "ecotrack";
+  carrier: OrderCarrier;
   label: string;
   transferredCount: number;
   deliveredCount: number;
@@ -661,9 +664,11 @@ export type ComputeFinanceDashboardParams = {
   staffMembers: StaffMember[];
   ecomShipments: Record<string, { tracking?: string; at?: string }>;
   ecoShipments: Record<string, { tracking?: string; at?: string }>;
+  zrShipments?: Record<string, { tracking?: string; at?: string }>;
   trackingMap: Record<string, CarrierTrackingSummary>;
   ecomRates: Record<string, ShippingRate>;
   ecoRates: Record<string, ShippingRate>;
+  zrRates?: Record<string, ShippingRate>;
   financeState: PersistedFinanceState;
   adConnectionsPublic: FinanceAdConnectionStatus;
   viewMode: FinanceViewMode;
@@ -706,12 +711,13 @@ function getCarrierShippingRate(
   commune: string,
   deliveryMode: "home" | "office",
   ecomRates: Record<string, ShippingRate>,
-  ecoRates: Record<string, ShippingRate>
+  ecoRates: Record<string, ShippingRate>,
+  zrRates: Record<string, ShippingRate> = {}
 ): number {
   if (!carrier) return 0;
   const wid = wilayaIdFromName(wilaya, commune);
   if (!wid) return 0;
-  const table = carrier === "ecotrack" ? ecoRates : ecomRates;
+  const table = carrier === "ecotrack" ? ecoRates : carrier === "zrexpress" ? zrRates : ecomRates;
   const rate = table[String(wid)];
   if (!rate) return 0;
   return deliveryMode === "office" ? Number(rate.stopdesk || 0) : Number(rate.domicile || 0);
@@ -728,9 +734,11 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
     staffMembers,
     ecomShipments,
     ecoShipments,
+    zrShipments = {},
     trackingMap,
     ecomRates,
     ecoRates,
+    zrRates = {},
     financeState,
     adConnectionsPublic,
     viewMode,
@@ -761,13 +769,21 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
 
   const resolveOrderState = (order: CheckoutOrder) => {
     const ecoSh = ecoShipments[order.id];
+    const zrSh = zrShipments[order.id];
     const ecomSh = ecomShipments[order.id];
     const carrier: OrderCarrier | null = ecoSh
       ? "ecotrack"
-      : ecomSh
-        ? "ecom"
-        : order.carrier || null;
-    const sh = carrier === "ecotrack" ? (ecoSh || ecomSh) : (ecomSh || ecoSh);
+      : zrSh
+        ? "zrexpress"
+        : ecomSh
+          ? "ecom"
+          : order.carrier || null;
+    const sh =
+      carrier === "ecotrack"
+        ? ecoSh || zrSh || ecomSh
+        : carrier === "zrexpress"
+          ? zrSh || ecoSh || ecomSh
+          : ecomSh || zrSh || ecoSh;
     const tracking = sh?.tracking?.trim();
     const trk = findTrackingSummary(trackingMap, tracking);
 
@@ -925,7 +941,8 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
       order.commune || "",
       deliveryMode,
       ecomRates,
-      ecoRates
+      ecoRates,
+      zrRates
     );
 
     let shippingFeeDzd = 0;
@@ -937,9 +954,11 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
       const configuredReturnFee =
         carrier === "ecotrack"
           ? settings.dhdReturnFeeDzd
-          : carrier === "ecom"
-            ? settings.ecomReturnFeeDzd
-            : settings.dhdReturnFeeDzd;
+          : carrier === "zrexpress"
+            ? settings.zrReturnFeeDzd
+            : carrier === "ecom"
+              ? settings.ecomReturnFeeDzd
+              : settings.dhdReturnFeeDzd;
       returnFeeDzd =
         (override && typeof override.carrierFeeDzd === "number"
           ? Math.max(0, override.carrierFeeDzd)
@@ -1522,7 +1541,7 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
     .sort((a, b) => b.netProfitBeforeFixedDzd - a.netProfitBeforeFixedDzd);
 
   // Carrier comparison
-  const carriersSummary: FinanceCarrierSummary[] = (["ecotrack", "ecom"] as const).map(cId => {
+  const carriersSummary: FinanceCarrierSummary[] = (["ecotrack", "zrexpress", "ecom"] as const).map(cId => {
     const list = scopedOrders.filter(b => b.carrier === cId);
     let del = 0;
     let ret = 0;
@@ -1554,7 +1573,7 @@ export function computeFinanceDashboard(params: ComputeFinanceDashboardParams): 
     const done = del + ret;
     return {
       carrier: cId,
-      label: cId === "ecotrack" ? "DHD (EcoTrack)" : "E-com Delivery",
+      label: cId === "ecotrack" ? "DHD (EcoTrack)" : cId === "zrexpress" ? "ZR Express" : "E-com Delivery",
       transferredCount: del + ret + tr,
       deliveredCount: del,
       returnedCount: ret,
