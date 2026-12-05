@@ -141,8 +141,8 @@ async function startServer() {
         // Ignore background sync failure
       }
     };
-    setTimeout(() => void runCarrierAutoSync(), 12_000).unref();
-    setInterval(() => void runCarrierAutoSync(), 5 * 60 * 1000).unref();
+    setTimeout(() => void runCarrierAutoSync(), 25_000).unref();
+    setInterval(() => void runCarrierAutoSync(), 10 * 60 * 1000).unref();
     const runAdsAutoSync = async () => {
       try {
         const state = await getFinanceStateSnapshot();

@@ -10,7 +10,7 @@ import {
 } from "../shared/carrierStatus";
 import { reconcileCarrierBatchOrders, wasOrderAutoDelivered } from "./carrierSync";
 import { markOrderDelivered, submitCheckoutOrder, updateMemoryOrderStatus, listCheckoutOrders } from "./checkout";
-import { buildEcoTrackingItem, getEcoTrackLocations, getEcoTrackTrackingBatch } from "./ecotrackDelivery";
+import { buildEcoTrackingItem, getEcoTrackLocations, getEcoTrackTrackingBatch, shipEcoTrackOrders } from "./ecotrackDelivery";
 import {
   clearSentVictoryTag,
   hasSentVictoryTag,
@@ -729,6 +729,95 @@ describe("bidirectional carrier delivery reconciliation", () => {
       );
       expect(Object.keys(bgBatch)).toEqual(["DHD-BG-NOFLOOD-1", "DHD-BG-NOFLOOD-2"]);
       expect(counts.trackingInfo).toBe(0);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevUrl === undefined) delete process.env.ECOTRACK_BASE_URL;
+      else process.env.ECOTRACK_BASE_URL = prevUrl;
+      if (prevTok === undefined) delete process.env.ECOTRACK_API_TOKEN;
+      else process.env.ECOTRACK_API_TOKEN = prevTok;
+    }
+  });
+
+  it("aborts background /tracking/info flood on 429 and retries critical DHD order shipment through transient 429s", async () => {
+    const prevUrl = process.env.ECOTRACK_BASE_URL;
+    const prevTok = process.env.ECOTRACK_API_TOKEN;
+    const prevFetch = globalThis.fetch;
+
+    process.env.ECOTRACK_BASE_URL = "https://mock.dhd-dz.example";
+    process.env.ECOTRACK_API_TOKEN = "test-token";
+
+    let orders429Hits = 0;
+    let trackingInfoCalls = 0;
+    let createOrderCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/v1/get/orders") {
+        orders429Hits++;
+        return new Response(JSON.stringify({ message: "Too Many Requests" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.pathname === "/api/v1/get/tracking/info") {
+        trackingInfoCalls++;
+        return new Response(JSON.stringify({ status: "en_preparation" }), { status: 200 });
+      }
+      if (url.pathname === "/api/v1/create/order") {
+        createOrderCalls++;
+        if (createOrderCalls <= 3) {
+          return new Response(JSON.stringify({ message: "Too Many Requests" }), {
+            status: 429,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, tracking: "DHD-RETRY-OK-99" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+
+    try {
+      const batch = await getEcoTrackTrackingBatch(
+        ["DHD-429-A", "DHD-429-B", "DHD-429-C"],
+        { forceRefresh: false }
+      );
+      expect(batch).toEqual({});
+      expect(orders429Hits).toBeGreaterThanOrEqual(1);
+      // Crucial: must NOT blast /get/tracking/info when /get/orders failed with 429
+      expect(trackingInfoCalls).toBe(0);
+
+      const results = await shipEcoTrackOrders(
+        [
+          {
+            dbId: 99001,
+            id: "MS-DHD-429-TEST",
+            createdAt: new Date().toISOString(),
+            customer: "Amel K.",
+            phone: "0550112233",
+            productId: "p-015",
+            product: "Lentilles Dahab Original × 1",
+            quantity: 1,
+            total: 2500,
+            color: "Hazel 2",
+            size: "Standard",
+            delivery: "home",
+            wilaya: "الجزائر",
+            commune: "Hydra",
+            address: "Hydra",
+            note: "",
+            status: "confirmee",
+          },
+        ],
+        [{ orderId: "MS-DHD-429-TEST", wilayaId: 16, stopdesk: false, commune: "Hydra" }],
+        false
+      );
+      expect(results).toHaveLength(1);
+      expect(results[0]?.ok).toBe(true);
+      expect(results[0]?.tracking).toBe("DHD-RETRY-OK-99");
+      expect(createOrderCalls).toBe(4);
     } finally {
       globalThis.fetch = prevFetch;
       if (prevUrl === undefined) delete process.env.ECOTRACK_BASE_URL;

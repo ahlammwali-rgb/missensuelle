@@ -23,7 +23,7 @@ const CLOUD_URL =
   "https://api.github.com/repos/ahlammwali-rgb/missensuelle-db/contents/ecotrack-state.json";
 const LOCAL_DIR = path.resolve(process.cwd(), ".data");
 const LOCAL_FILE = path.join(LOCAL_DIR, "ecotrack-state.json");
-const CACHE_TTL = 10 * 60 * 1000;
+const CACHE_TTL = 60 * 60 * 1000;
 
 export type EcoTrackShipment = {
   tracking: string;
@@ -91,10 +91,11 @@ let feesInFlight: Promise<{ configured: boolean; rates: Record<string, ShippingR
 let allCommunesInFlight: Promise<RawEcoCommune[]> | null = null;
 let allDesksInFlight: Promise<{ myDesk?: RawEcoDesk | null; otherDesks: RawEcoDesk[] }> | null = null;
 const ecoTrackingBatchInFlight = new Map<string, Promise<Record<string, EcomTrackingInfo>>>();
-const ECO_STATUS_TTL = 5 * 60 * 1000;
-const ECO_TRACKING_TTL = 3 * 60 * 1000;
+const ECO_STATUS_TTL = 15 * 60 * 1000;
+const ECO_TRACKING_TTL = 10 * 60 * 1000;
 let ecoStatusCache: { at: number; credsKey: string; error: string | null } | null = null;
 const ecoTrackingCache = new Map<string, { at: number; data: EcomTrackingInfo }>();
+let ecoBackgroundCooldownUntil = 0;
 
 const isTestEnv = () => Boolean(process.env.VITEST || process.env.NODE_ENV === "test");
 const githubHeaders = () => ({
@@ -202,6 +203,7 @@ function clearCaches() {
   allCommunesCache = null;
   allDesksCache = null;
   ecoStatusCache = null;
+  ecoBackgroundCooldownUntil = 0;
   ecoTrackingCache.clear();
 }
 
@@ -216,8 +218,16 @@ const sleepEco = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 let ecoQueueTail: Promise<void> = Promise.resolve();
 let lastEcoCallAt = 0;
 
-function scheduleEcoSlot(): Promise<void> {
-  const minGapMs = isTestEnv() ? 0 : 90;
+type EcoPriority = "critical" | "normal" | "background";
+
+function scheduleEcoSlot(priority: EcoPriority = "normal"): Promise<void> {
+  const minGapMs = isTestEnv()
+    ? 0
+    : priority === "critical"
+      ? 260
+      : priority === "background"
+        ? 650
+        : 380;
   const slot = ecoQueueTail.then(async () => {
     if (minGapMs > 0) {
       const wait = lastEcoCallAt + minGapMs - Date.now();
@@ -236,19 +246,27 @@ async function ecoRequest<T>(
     body?: unknown;
     query?: Record<string, string | number>;
     creds?: { baseUrl: string; token: string };
+    priority?: EcoPriority;
   } = {}
 ): Promise<T> {
+  const priority: EcoPriority = options.priority ?? "normal";
+  if (priority === "background" && !isTestEnv() && Date.now() < ecoBackgroundCooldownUntil) {
+    throw new EcoTrackError("Quota EcoTrack dépassé, pause automatique en cours", 429);
+  }
   const creds = options.creds ?? (await credentials());
   if (!creds) throw new EcoTrackError("Identifiants EcoTrack non configurés", 400);
   const url = new URL(`${creds.baseUrl}${endpoint}`);
   for (const [k, v] of Object.entries(options.query ?? {})) {
     url.searchParams.set(k, String(v));
   }
-  const maxAttempts = 3;
+  const maxAttempts = priority === "critical" ? 5 : priority === "background" ? 2 : 3;
   let lastError: EcoTrackError | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    await scheduleEcoSlot();
+    if (priority === "background" && !isTestEnv() && Date.now() < ecoBackgroundCooldownUntil) {
+      throw new EcoTrackError("Quota EcoTrack dépassé, pause automatique en cours", 429);
+    }
+    await scheduleEcoSlot(priority);
     let res: Response;
     try {
       res = await fetch(url, {
@@ -286,21 +304,31 @@ async function ecoRequest<T>(
       res.status === 401
         ? "Token EcoTrack invalide ou expiré"
         : res.status === 429
-          ? "Quota EcoTrack dépassé, patientez un instant"
+          ? "Quota DHD/EcoTrack saturé — synchronisations en pause 60s, réessayez dans un instant"
           : firstValidationErr || obj?.message || `Erreur EcoTrack (${res.status})`;
     lastError = new EcoTrackError(msg, res.status);
 
-    if (res.status === 429 && attempt < maxAttempts) {
+    if (res.status === 429) {
       const retryAfterSec = Number(res.headers.get("retry-after") || "0");
-      const backoffMs = isTestEnv()
-        ? 15 * attempt
-        : retryAfterSec > 0 && retryAfterSec <= 8
+      const cooldownMs =
+        retryAfterSec > 0 && retryAfterSec <= 120
           ? retryAfterSec * 1000
-          : attempt === 1
-            ? 1400
-            : 3000;
-      await sleepEco(backoffMs);
-      continue;
+          : 60_000;
+      ecoBackgroundCooldownUntil = Math.max(ecoBackgroundCooldownUntil, Date.now() + cooldownMs);
+
+      if (attempt < maxAttempts) {
+        const backoffMs = isTestEnv()
+          ? 15 * attempt
+          : retryAfterSec > 0 && retryAfterSec <= 12
+            ? retryAfterSec * 1000
+            : priority === "critical"
+              ? Math.min(12_000, 2000 * attempt)
+              : attempt === 1
+                ? 2000
+                : 4000;
+        await sleepEco(backoffMs);
+        continue;
+      }
     }
     throw lastError;
   }
@@ -452,12 +480,18 @@ async function getActiveWilayas(): Promise<Array<{ wilaya_id: number; wilaya_nam
   if (wilayasInFlight) return wilayasInFlight;
 
   const task = (async () => {
-    const data = await ecoRequest<
-      Array<{ wilaya_id: number; wilaya_name: string }> | Record<string, { wilaya_id: number; wilaya_name: string }>
-    >("/api/v1/get/wilayas").catch(() => []);
-    const arr = Array.isArray(data) ? data : Object.values(data || {});
-    wilayasCache = { at: Date.now(), items: arr };
-    return arr;
+    try {
+      const data = await ecoRequest<
+        Array<{ wilaya_id: number; wilaya_name: string }> | Record<string, { wilaya_id: number; wilaya_name: string }>
+      >("/api/v1/get/wilayas");
+      const arr = Array.isArray(data) ? data : Object.values(data || {});
+      if (arr.length > 0) {
+        wilayasCache = { at: Date.now(), items: arr };
+      }
+      return arr;
+    } catch {
+      return wilayasCache?.items ?? [];
+    }
   })().finally(() => {
     wilayasInFlight = null;
   });
@@ -473,10 +507,16 @@ async function getAllCommunes(): Promise<RawEcoCommune[]> {
   if (allCommunesInFlight) return allCommunesInFlight;
 
   const task = (async () => {
-    const raw = await ecoRequest<RawEcoCommune[] | Record<string, RawEcoCommune>>("/api/v1/get/communes").catch(() => []);
-    const arr = Array.isArray(raw) ? raw : Object.values(raw || {});
-    allCommunesCache = { at: Date.now(), items: arr };
-    return arr;
+    try {
+      const raw = await ecoRequest<RawEcoCommune[] | Record<string, RawEcoCommune>>("/api/v1/get/communes");
+      const arr = Array.isArray(raw) ? raw : Object.values(raw || {});
+      if (arr.length > 0) {
+        allCommunesCache = { at: Date.now(), items: arr };
+      }
+      return arr;
+    } catch {
+      return allCommunesCache?.items ?? [];
+    }
   })().finally(() => {
     allCommunesInFlight = null;
   });
@@ -492,18 +532,24 @@ async function getAllDesks() {
   if (allDesksInFlight) return allDesksInFlight;
 
   const task = (async () => {
-    const raw = await ecoRequest<
-      | {
-          my_desk?: RawEcoDesk | null;
-          other_desks?: RawEcoDesk[] | Record<string, RawEcoDesk>;
-        }
-      | RawEcoDesk[]
-    >("/api/v1/get/desks").catch(() => ({ my_desk: null, other_desks: [] }));
-    const myDesk = !Array.isArray(raw) ? raw?.my_desk ?? null : null;
-    const rawOther = Array.isArray(raw) ? raw : raw?.other_desks ?? [];
-    const otherDesks = Array.isArray(rawOther) ? rawOther : Object.values(rawOther || {});
-    allDesksCache = { at: Date.now(), myDesk, otherDesks };
-    return allDesksCache;
+    try {
+      const raw = await ecoRequest<
+        | {
+            my_desk?: RawEcoDesk | null;
+            other_desks?: RawEcoDesk[] | Record<string, RawEcoDesk>;
+          }
+        | RawEcoDesk[]
+      >("/api/v1/get/desks");
+      const myDesk = !Array.isArray(raw) ? raw?.my_desk ?? null : null;
+      const rawOther = Array.isArray(raw) ? raw : raw?.other_desks ?? [];
+      const otherDesks = Array.isArray(rawOther) ? rawOther : Object.values(rawOther || {});
+      if (myDesk || otherDesks.length > 0) {
+        allDesksCache = { at: Date.now(), myDesk, otherDesks };
+      }
+      return { myDesk, otherDesks };
+    } catch {
+      return allDesksCache ?? { myDesk: null, otherDesks: [] };
+    }
   })().finally(() => {
     allDesksInFlight = null;
   });
@@ -526,8 +572,8 @@ export async function getEcoTrackLocations(wilayaId: number): Promise<{
   let filteredCommunes = allCommunes.filter(
     c => Number(c.wilaya_id) === wilayaId && (c.is_active === undefined || Number(c.is_active) === 1)
   );
-  if (filteredCommunes.length === 0) {
-    // Retry per-wilaya query in case platform doesn't return full list on bare /get/communes
+  if (filteredCommunes.length === 0 && allCommunes.length > 0) {
+    // Only query per-wilaya when the global list loaded cleanly yet lacks that wilaya
     const perWilaya = await ecoRequest<RawEcoCommune[] | Record<string, RawEcoCommune>>(
       "/api/v1/get/communes",
       { query: { wilaya_id: wilayaId } }
@@ -795,6 +841,7 @@ export async function shipEcoTrackOrders(
       }>("/api/v1/create/order", {
         method: "POST",
         body: payload,
+        priority: "critical",
       });
 
       if (resp && resp.success === false) {
@@ -862,6 +909,7 @@ export async function validateEcoTrackOrder(
       creds,
       query: { tracking },
       body: { tracking },
+      priority: "critical",
     }
   );
   for (const [orderId, sh] of Object.entries(state.shipments)) {
@@ -1389,7 +1437,16 @@ async function runEcoTrackTrackingBatch(
 
   if (forceRefresh) {
     ecoStatusCache = null;
+    ecoBackgroundCooldownUntil = 0;
+  } else if (!isTestEnv() && Date.now() < ecoBackgroundCooldownUntil) {
+    for (const trk of unique) {
+      const cached = ecoTrackingCache.get(trk.toLowerCase());
+      if (cached) result[trk] = cached.data;
+    }
+    return result;
   }
+
+  const reqPriority: EcoPriority = forceRefresh ? "normal" : "background";
 
   const canonicalByLower = new Map<string, string>();
   for (const t of unique) {
@@ -1424,9 +1481,10 @@ async function runEcoTrackTrackingBatch(
 
   // 1) Primary fast paginated fetch: /api/v1/get/orders?page=N
   let lastPageDetected = 0;
+  let ordersApiErrored = false;
   const visitedPages = new Set<number>();
   const fetchOrdersPage = async (page: number) => {
-    if (visitedPages.has(page)) return false;
+    if (visitedPages.has(page) || ordersApiErrored) return false;
     visitedPages.add(page);
     try {
       const resp = await ecoRequest<{
@@ -1435,6 +1493,7 @@ async function runEcoTrackTrackingBatch(
         next_page_url?: string | null;
       }>("/api/v1/get/orders", {
         creds,
+        priority: reqPriority,
         query: {
           api_token: creds.token,
           page,
@@ -1450,63 +1509,68 @@ async function runEcoTrackTrackingBatch(
       }
       return true;
     } catch {
+      ordersApiErrored = true;
       return false;
     }
   };
 
-  for (let page = 1; page <= 8; page++) {
-    if (toFetch.every(t => Boolean(result[t]))) break;
+  const maxFrontPages = forceRefresh ? 8 : 5;
+  for (let page = 1; page <= maxFrontPages; page++) {
+    if (toFetch.every(t => Boolean(result[t])) || ordersApiErrored) break;
     const hasMore = await fetchOrdersPage(page);
     if (!hasMore) break;
   }
 
-  // If the account has > 8 pages and some requested trackings are still missing,
-  // scan the newest tail pages first (some EcoTrack panels sort page 1 oldest-first),
-  // then bridge any remaining middle pages so active orders at any page offset are found.
-  if (lastPageDetected > 8 && toFetch.some(t => !result[t])) {
-    const tailStop = Math.max(9, lastPageDetected - 6);
+  // If the account has > maxFrontPages and some requested trackings are still missing,
+  // scan recent tail pages sequentially so DHD's per-minute quota is never blasted.
+  if (!ordersApiErrored && lastPageDetected > maxFrontPages && toFetch.some(t => !result[t])) {
+    const tailWindow = forceRefresh ? 6 : 3;
+    const tailStop = Math.max(maxFrontPages + 1, lastPageDetected - tailWindow);
     for (let page = lastPageDetected; page >= tailStop; page--) {
-      if (toFetch.every(t => Boolean(result[t]))) break;
+      if (toFetch.every(t => Boolean(result[t])) || ordersApiErrored) break;
       await fetchOrdersPage(page);
     }
 
-    if (tailStop > 9 && toFetch.some(t => !result[t])) {
-      const midEnd = Math.min(tailStop - 1, 32);
-      for (let page = 9; page <= midEnd; page += 3) {
-        if (toFetch.every(t => Boolean(result[t]))) break;
-        const pageBatch: number[] = [];
-        for (let p = page; p < page + 3 && p <= midEnd; p++) pageBatch.push(p);
-        const results = await Promise.all(pageBatch.map(p => fetchOrdersPage(p)));
-        if (results.some(hasMore => !hasMore)) break;
+    if (forceRefresh && !ordersApiErrored && tailStop > maxFrontPages + 1 && toFetch.some(t => !result[t])) {
+      const midEnd = Math.min(tailStop - 1, 20);
+      for (let page = maxFrontPages + 1; page <= midEnd; page++) {
+        if (toFetch.every(t => Boolean(result[t])) || ordersApiErrored) break;
+        const hasMore = await fetchOrdersPage(page);
+        if (!hasMore) break;
       }
     }
   }
 
   // 2) Enrich missing trackings OR (on explicit manual forceRefresh) active parcels with empty historique via /api/v1/get/tracking/info
-  const missingFromOrders = toFetch.filter(t => !result[t]);
-  const emptyHistoryPriority = forceRefresh
-    ? toFetch.filter(t => result[t] && (!result[t].historique || result[t].historique!.length === 0))
-    : [];
-  const toEnrich = Array.from(new Set([...missingFromOrders, ...emptyHistoryPriority]));
+  // Never run per-parcel enrichment storms if /get/orders already hit 429/error.
+  if (!ordersApiErrored) {
+    const missingFromOrders = toFetch.filter(t => !result[t]);
+    const cappedMissing = forceRefresh ? missingFromOrders : missingFromOrders.slice(0, 6);
+    const emptyHistoryPriority = forceRefresh
+      ? toFetch.filter(t => result[t] && (!result[t].historique || result[t].historique!.length === 0))
+      : [];
+    const toEnrich = Array.from(new Set([...cappedMissing, ...emptyHistoryPriority]));
 
-  for (let i = 0; i < toEnrich.length; i += 3) {
-    const chunk = toEnrich.slice(i, i + 3);
-    await Promise.all(
-      chunk.map(async trk => {
-        try {
-          const resp = await ecoRequest<unknown>("/api/v1/get/tracking/info", {
-            creds,
-            query: {
-              api_token: creds.token,
-              tracking: trk,
-            },
-          });
-          storeEntries(extractEcoEntries(resp, [trk]), true);
-        } catch {
-          // Ignore individual lookup failure
+    for (const trk of toEnrich) {
+      if (!isTestEnv() && reqPriority === "background" && Date.now() < ecoBackgroundCooldownUntil) {
+        break;
+      }
+      try {
+        const resp = await ecoRequest<unknown>("/api/v1/get/tracking/info", {
+          creds,
+          priority: reqPriority,
+          query: {
+            api_token: creds.token,
+            tracking: trk,
+          },
+        });
+        storeEntries(extractEcoEntries(resp, [trk]), true);
+      } catch (err) {
+        if (err instanceof EcoTrackError && err.status === 429) {
+          break;
         }
-      })
-    );
+      }
+    }
   }
 
   return result;

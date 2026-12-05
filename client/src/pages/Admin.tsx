@@ -700,10 +700,10 @@ function AdminPageContent() {
     retry: false,
   });
   const ecotrackStatusQuery = trpc.ecotrack.status.useQuery(undefined, {
-    refetchInterval: 120000,
+    refetchInterval: 300000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
-    staleTime: 120000,
+    staleTime: 300000,
     retry: false,
   });
   const ecomShipments = useMemo(() => ecomStatusQuery.data?.shipments || {}, [ecomStatusQuery.data]);
@@ -735,10 +735,10 @@ function AdminPageContent() {
     { trackings: activeEcoTrackings },
     {
       enabled: activeEcoTrackings.length > 0,
-      refetchInterval: 180000,
+      refetchInterval: 360000,
       refetchIntervalInBackground: false,
       refetchOnWindowFocus: false,
-      staleTime: 180000,
+      staleTime: 360000,
       retry: false,
     }
   );

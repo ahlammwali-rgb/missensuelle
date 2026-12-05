@@ -32,15 +32,21 @@ export function EcoTrackPanel({
   onShipped: () => void;
 }) {
   const utils = trpc.useUtils();
-  const statusQuery = trpc.ecotrack.status.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  const statusQuery = trpc.ecotrack.status.useQuery(undefined, {
+    retry: false,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
   const feesQuery = trpc.ecotrack.fees.useQuery(undefined, {
     enabled: Boolean(statusQuery.data?.configured && statusQuery.data?.connected),
     retry: false,
+    staleTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
   const productsQuery = trpc.ecotrack.products.useQuery(undefined, {
     enabled: Boolean(statusQuery.data?.configured && statusQuery.data?.connected),
     retry: false,
+    staleTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
 
@@ -494,9 +500,9 @@ function EcoTrackShipRow({
   const locations = trpc.ecotrack.locations.useQuery(
     { wilayaId: effectiveWilayaId },
     {
-      enabled: Boolean(effectiveWilayaId),
+      enabled: Boolean(row.selected && effectiveWilayaId),
       retry: false,
-      staleTime: 10 * 60 * 1000,
+      staleTime: 60 * 60 * 1000,
       refetchOnWindowFocus: false,
     }
   );
