@@ -208,6 +208,18 @@ export async function importGoogleSheetToOrders(
       productId = "p-005";
       if (!idxProd || !row[idxProd]) product = "Extensions Cheveux Naturel";
     } else if (
+      prodLower.includes("dahab") ||
+      prodLower.includes("lentille") ||
+      prodLower.includes("عدس") ||
+      prodLower.includes("دهب") ||
+      prodLower.includes("ذهب") ||
+      prodLower.includes("solitaire") ||
+      prodLower.includes("sabrin") ||
+      prodLower.includes("p-015")
+    ) {
+      productId = "p-015";
+      if (!idxProd || !row[idxProd]) product = "Lentilles Dahab Original";
+    } else if (
       prodLower.includes("pyjama hiver") ||
       prodLower.includes("pyjama 3") ||
       prodLower.includes("fashion home") ||

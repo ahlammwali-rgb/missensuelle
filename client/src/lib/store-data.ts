@@ -4,7 +4,7 @@ import { replaceAnnotatedAbayaPhotos } from "./abaya-gallery";
 
 export type CategoryId = "mode" | "vestes" | "beaute" | "lentilles" | "extensions";
 
-export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "pyjama-hiver" | "petit-meche" | "sport" | "standard";
+export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "pyjama-hiver" | "petit-meche" | "sport" | "dahab" | "standard";
 
 export type ProductVariantImage = {
   name: string;
@@ -137,7 +137,7 @@ export const categories: { id: CategoryId; label: string; arLabel: string; kicke
   { id: "mode", label: "Mode femme", arLabel: "أزياء نسائية", kicker: "Soft tailoring", color: "chick", image: modeCategoryImage, count: "12 looks" },
   { id: "vestes", label: "Vestes & ensembles", arLabel: "سترات وأطقم", kicker: "Power pieces", color: "lilac", image: ensembleImage, count: "8 pièces" },
   { id: "beaute", label: "Beauté", arLabel: "جمال", kicker: "Glow routine", color: "mint", image: cosmeticsImage, count: "16 essentiels" },
-  { id: "lentilles", label: "Lentilles de couleur", arLabel: "عدسات ملونة", kicker: "Change de regard", color: "orange", image: lensesImage, count: "6 teintes" },
+  { id: "lentilles", label: "Lentilles de couleur", arLabel: "عدسات ملونة", kicker: "Change de regard", color: "orange", image: lensesImage, count: "8 teintes" },
   { id: "extensions", label: "Extensions cheveux", arLabel: "وصلات شعر", kicker: "Extra volume", color: "rose", image: extensionsImage, count: "9 textures" },
 ];
 
@@ -536,6 +536,53 @@ export const products: Product[] = [
     accent: "#d6196a",
     stock: 60,
   },
+  {
+    id: "p-015",
+    slug: "lentilles-dahab",
+    name: "Lentilles Dahab Original",
+    category: "lentilles",
+    categoryLabel: "Lentilles de couleur",
+    price: 2000,
+    oldPrice: 2900,
+    packPrice: 4000,
+    landingTemplate: "dahab",
+    badge: "2 + 1 مجاناً",
+    description: "Lentilles de couleur Dahab Original (DIA 14.2 mm · BC 8.4 mm · Eau 38% · Durée 12 mois) en 8 teintes signature Miss Sensuelle avec offre 2 achetées = 1 offerte.",
+    details: [
+      "عدسات دهب الأصلية (DAHAB) بألوان طبيعية 100% ومريحة لا تسبب حساسية",
+      "8 درجات متوفرة: Green 5, Sky 13, Lumirer Green, Solitaire, Sabrin Gray, Hazel 2, Diamond 11, Lumirer Bleu",
+      "مواصفات أصلية: القطر 14.2 مم · الانحناء 8.4 مم · نسبة الماء 38% · ضمان 12 شهر",
+      "عرض ميس سنسويل: زوج واحد بـ 2000 DA أو تشري 2 وتدي 1 مجاناً (3 أزواج) بـ 4000 DA + علبة حفظ مجانية",
+    ],
+    colors: ["Green 5", "Sky 13", "Lumirer Green", "Solitaire", "Sabrin Gray", "Hazel 2", "Diamond 11", "Lumirer Bleu"],
+    variantImages: [
+      { name: "Green 5", image: "/images/dahab/variants/green-5.jpg" },
+      { name: "Sky 13", image: "/images/dahab/variants/sky-13.jpg" },
+      { name: "Lumirer Green", image: "/images/dahab/variants/lumirer-green.jpg" },
+      { name: "Solitaire", image: "/images/dahab/variants/solitaire.jpg" },
+      { name: "Sabrin Gray", image: "/images/dahab/variants/sabrin-gray.jpg" },
+      { name: "Hazel 2", image: "/images/dahab/variants/hazel-2.jpg" },
+      { name: "Diamond 11", image: "/images/dahab/variants/diamond-11.jpg" },
+      { name: "Lumirer Bleu", image: "/images/dahab/variants/lumirer-bleu.png" },
+    ],
+    image: "/images/dahab/hero-dahab.jpg",
+    gallery: [
+      "/images/dahab/hero-dahab.jpg",
+      "/images/dahab/variants/green-5.jpg",
+      "/images/dahab/variants/sky-13.jpg",
+      "/images/dahab/variants/lumirer-green.jpg",
+      "/images/dahab/variants/solitaire.jpg",
+      "/images/dahab/variants/sabrin-gray.jpg",
+      "/images/dahab/variants/hazel-2.jpg",
+      "/images/dahab/variants/diamond-11.jpg",
+      "/images/dahab/variants/lumirer-bleu.png",
+    ],
+    arName: "عدسات دهب الأصلية",
+    arCategoryLabel: "عدسات ملونة",
+    arDescription: "عدسات دهب الأصلية (DAHAB) بـ 8 ألوان طبيعية مع عرض 2+1 مجاناً وضمان 12 شهر.",
+    accent: "#d4af37",
+    stock: 80,
+  },
 ];
 
 export const wilayas = [
@@ -711,7 +758,8 @@ export function getCatalogProducts(): Product[] {
           product.id === "p-011" ||
           product.id === "p-012" ||
           product.id === "p-013" ||
-          product.id === "p-014") &&
+          product.id === "p-014" ||
+          product.id === "p-015") &&
         !savedIds.has(product.id),
     );
     if (missingBuiltIns.length || colorsChanged) {

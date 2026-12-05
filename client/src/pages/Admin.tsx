@@ -2427,6 +2427,21 @@ const LANDING_TEMPLATES: {
     hasPackOffer: false,
   },
   {
+    id: "dahab",
+    title: "Template · Lentilles Dahab Luxe Or & Noir",
+    subtitle: "Landing mobile RTL or & noir #d4af37 avec 8 teintes + offre 2+1 مجاناً",
+    inspiredBy: "Modèle Miss Sensuelle Kouba — عدسات دهب الأصلية (2 000 DA)",
+    previewImage: "/images/dahab/hero-dahab.jpg",
+    accentColor: "#d4af37",
+    bgGradient: "linear-gradient(135deg, #16120e 0%, #d4af37 100%)",
+    features: [
+      "Sélecteur visuel interactif des 8 teintes officielles Dahab (macro œil réel)",
+      "Offre Miss Sensuelle : 1 paire 2 000 DA ou 2 achetées = 1 offerte (4 000 DA) + choix des 3 teintes",
+      "Formulaire 58 wilayas/communes + Domicile/Stopdesk + Pixels + Paniers abandonnés",
+    ],
+    hasPackOffer: true,
+  },
+  {
     id: "standard",
     title: "Template 5 · Fiche Boutique Classique",
     subtitle: "Page produit e-commerce standard bilingue FR / AR",
@@ -2455,6 +2470,7 @@ function resolveProductTemplate(product: Product): LandingTemplateId {
   if (product.id === "p-012" || product.slug === "petit-meche") return "petit-meche";
   if (product.id === "p-013" || product.slug === "ensemble-sport-femme") return "sport";
   if (product.id === "p-014" || product.slug === "pyjama-hiver-3-pieces") return "pyjama-hiver";
+  if (product.id === "p-015" || product.slug === "lentilles-dahab") return "dahab";
   return "standard";
 }
 
@@ -2506,11 +2522,11 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
       ...emptyProduct,
       landingTemplate: templateId,
       accent: tpl.accentColor,
-      category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : "mode",
-      categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "pyjama" || templateId === "pyjama-hiver" ? "Pyjamas & Détente" : "Mode femme",
-      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" ? 7600 : templateId === "sport" ? 6900 : templateId === "abaya" ? 7500 : templateId === "pyjama-hiver" ? 4600 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
-      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "pyjama-hiver" ? 5500 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
-      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
+      category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : templateId === "dahab" ? "lentilles" : "mode",
+      categoryLabel: templateId === "extensions" || templateId === "petit-meche" ? "Extensions cheveux" : templateId === "doudoune" || templateId === "coat" ? "Vestes & ensembles" : templateId === "badil" ? "Beauté & Maquillage" : templateId === "dahab" ? "Lentilles de couleur" : templateId === "pyjama" || templateId === "pyjama-hiver" ? "Pyjamas & Détente" : "Mode femme",
+      price: templateId === "extensions" ? 2700 : templateId === "petit-meche" ? 2500 : templateId === "doudoune" ? 7600 : templateId === "sport" ? 6900 : templateId === "abaya" ? 7500 : templateId === "pyjama-hiver" ? 4600 : templateId === "dahab" ? 2000 : templateId === "badil" || templateId === "pyjama" ? 1800 : 8500,
+      oldPrice: templateId === "extensions" || templateId === "petit-meche" ? 3500 : templateId === "doudoune" || templateId === "sport" ? 9000 : templateId === "abaya" ? 14000 : templateId === "pyjama-hiver" ? 5500 : templateId === "dahab" ? 2900 : templateId === "badil" || templateId === "pyjama" ? 2800 : 11000,
+      packPrice: templateId === "extensions" ? 4500 : templateId === "doudoune" ? 12900 : templateId === "dahab" ? 4000 : templateId === "badil" || templateId === "pyjama" ? 3000 : undefined,
     });
     setCreatorMode("manual");
   };
@@ -2910,7 +2926,9 @@ function ProductForm({
                 ? "p-013"
                 : templateId === "pyjama-hiver"
                   ? "p-014"
-                  : "";
+                  : templateId === "dahab"
+                    ? "p-015"
+                    : "";
     const found = catalog.find(p => p.id === sourceId);
     if (!found) return;
     setForm(curr => ({
