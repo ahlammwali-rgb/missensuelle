@@ -47,6 +47,7 @@ export type ZrDeskOption = {
 export type ZrCommuneOption = {
   id: string;
   commune: string;
+  postalCode?: string;
   livrable: boolean;
   hasPickupPoint: boolean;
 };
@@ -412,12 +413,38 @@ async function zrFetch<T>(
 
   if (!res.ok) {
     const errObj = (parsed && typeof parsed === "object" ? parsed : null) as Record<string, unknown> | null;
-    const msg =
+    const errorDetails: string[] = [];
+    if (Array.isArray(errObj?.errors)) {
+      for (const item of errObj.errors) {
+        if (typeof item === "string" && item.trim()) {
+          errorDetails.push(item.trim());
+        } else if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          const desc = String(
+            rec.description || rec.errorMessage || rec.message || rec.code || ""
+          ).trim();
+          if (desc) errorDetails.push(desc);
+        }
+      }
+    } else if (errObj?.errors && typeof errObj.errors === "object") {
+      for (const [field, vals] of Object.entries(errObj.errors as Record<string, unknown>)) {
+        if (Array.isArray(vals)) {
+          for (const v of vals) {
+            if (String(v || "").trim()) errorDetails.push(`${field}: ${String(v).trim()}`);
+          }
+        } else if (vals !== undefined && vals !== null && String(vals).trim()) {
+          errorDetails.push(`${field}: ${String(vals).trim()}`);
+        }
+      }
+    }
+    const baseMsg =
       (typeof errObj?.message === "string" && errObj.message) ||
-      (typeof errObj?.title === "string" && errObj.title) ||
       (typeof errObj?.error === "string" && errObj.error) ||
+      (typeof errObj?.detail === "string" && errObj.detail) ||
+      (typeof errObj?.title === "string" && errObj.title) ||
       (typeof parsed === "string" && parsed.slice(0, 220)) ||
       `Erreur HTTP ${res.status} ZR Express`;
+    const msg = errorDetails.length > 0 ? `${baseMsg} (${errorDetails.join(" ; ")})` : baseMsg;
     throw new ZrApiError(res.status, msg, text);
   }
 
@@ -557,7 +584,7 @@ export async function fetchAllZrTerritories(force = false): Promise<ZrTerritory[
       lastPage?: number;
     }>("/api/v1/territories/search", {
       method: "POST",
-      body: { pageNumber: page, pageSize: 1000, orderBy: ["code asc"] },
+      body: { pageNumber: page, pageSize: 1000, orderBy: ["code asc"], includeUnavailable: true },
       priority: "normal",
     });
 
@@ -659,12 +686,21 @@ export async function fetchAllZrHubs(force = false): Promise<ZrHub[]> {
 
 export async function getZrLocations(wilayaId: number): Promise<{
   cityTerritoryId: string | null;
+  wilayaPostalCode?: string;
+  hasHomeDelivery: boolean;
+  hasPickupPoint: boolean;
   communes: ZrCommuneOption[];
   stopdesks: ZrDeskOption[];
 }> {
   await loadState();
   if (!state.tenantId || !state.apiKey) {
-    return { cityTerritoryId: null, communes: [], stopdesks: [] };
+    return {
+      cityTerritoryId: null,
+      hasHomeDelivery: true,
+      hasPickupPoint: true,
+      communes: [],
+      stopdesks: [],
+    };
   }
 
   const [territories, hubs] = await Promise.all([
@@ -688,6 +724,9 @@ export async function getZrLocations(wilayaId: number): Promise<{
     });
 
   const cityTerritoryId = matchedWilaya?.id || null;
+  const wilayaPostalCode = matchedWilaya?.postalCode || `${paddedCode}000`;
+  const hasHomeDelivery = matchedWilaya ? matchedWilaya.hasHomeDelivery : true;
+  const hasPickupPoint = matchedWilaya ? matchedWilaya.hasPickupPoint : true;
 
   const communeTerritories = territories.filter(t => {
     if (t.level !== "commune") return false;
@@ -699,6 +738,7 @@ export async function getZrLocations(wilayaId: number): Promise<{
   const communes: ZrCommuneOption[] = communeTerritories.map(c => ({
     id: c.id,
     commune: c.name,
+    postalCode: c.postalCode,
     livrable: c.hasHomeDelivery,
     hasPickupPoint: c.hasPickupPoint,
   }));
@@ -723,7 +763,14 @@ export async function getZrLocations(wilayaId: number): Promise<{
     districtTerritoryId: h.districtTerritoryId,
   }));
 
-  return { cityTerritoryId, communes, stopdesks };
+  return {
+    cityTerritoryId,
+    wilayaPostalCode,
+    hasHomeDelivery,
+    hasPickupPoint,
+    communes,
+    stopdesks,
+  };
 }
 
 export async function getZrFees(): Promise<{
@@ -892,26 +939,43 @@ async function getZrWorkflowStates(force = false): Promise<ZrWorkflowState[]> {
 async function resolveReadyToShipStateId(): Promise<string | null> {
   const states = await getZrWorkflowStates();
   const match = states.find(s => {
-    const key = normalizeLatin(`${s.slug} ${s.name}`);
+    const raw = `${s.slug} ${s.name}`.toLowerCase();
+    const key = normalizeLatin(raw.replace(/[_-]+/g, " "));
     return (
-      key.includes("pret_a_expedier") ||
+      raw.includes("pret_a_expedier") ||
       key.includes("pret a expedier") ||
       key.includes("readytodispatch") ||
-      key.includes("ready_to_ship") ||
+      raw.includes("ready_to_ship") ||
       key.includes("ready to ship")
     );
   });
   return match?.id || null;
 }
 
-function cleanAlgerianPhone(phone: string): string {
-  let digits = (phone || "").replace(/[^\d+]/g, "");
-  if (digits.startsWith("+213")) digits = "0" + digits.slice(4);
-  else if (digits.startsWith("00213")) digits = "0" + digits.slice(5);
-  else if (digits.startsWith("213") && digits.length >= 12) digits = "0" + digits.slice(3);
-  digits = digits.replace(/\D/g, "");
-  if (digits.length === 9 && !digits.startsWith("0")) digits = "0" + digits;
-  return digits;
+export function formatZrInternationalPhone(phone: string): string {
+  const raw = (phone || "").replace(/[^\d+]/g, "").trim();
+  if (!raw) return "";
+  if (raw.startsWith("+213")) {
+    const rest = raw.slice(4).replace(/\D/g, "").replace(/^0+/, "");
+    return `+213${rest}`;
+  }
+  if (raw.startsWith("+") && raw.length >= 10) {
+    return "+" + raw.slice(1).replace(/\D/g, "");
+  }
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("00213")) {
+    return `+213${digits.slice(5).replace(/^0+/, "")}`;
+  }
+  if (digits.startsWith("213") && digits.length >= 12) {
+    return `+213${digits.slice(3).replace(/^0+/, "")}`;
+  }
+  if (digits.startsWith("0") && digits.length >= 10) {
+    return `+213${digits.slice(1)}`;
+  }
+  if (digits.length === 9 && /^[567]/.test(digits)) {
+    return `+213${digits}`;
+  }
+  return raw.startsWith("+") ? raw : `+${digits}`;
 }
 
 export type ZrShipInput = {
@@ -1025,11 +1089,12 @@ export async function shipZrOrders(
 
       const locations = await getZrLocations(wid);
       const cityTerritoryId = locations.cityTerritoryId;
+      const wilayaLabel = WILAYA_FRENCH_NAMES[wid] || order.wilaya;
       if (!cityTerritoryId) {
         results.push({
           orderId: order.id,
           ok: false,
-          error: `Territoire ZR Express introuvable pour la wilaya ${wid} (${WILAYA_FRENCH_NAMES[wid] || order.wilaya})`,
+          error: `Territoire ZR Express introuvable pour la wilaya ${wid} (${wilayaLabel})`,
         });
         continue;
       }
@@ -1037,6 +1102,15 @@ export async function shipZrOrders(
       const mode: "home" | "office" =
         input.deliveryMode || (order.delivery === "office" ? "office" : "home");
       const deliveryType = mode === "office" ? "pickup-point" : "home";
+
+      if (deliveryType === "home" && !locations.hasHomeDelivery) {
+        results.push({
+          orderId: order.id,
+          ok: false,
+          error: `La wilaya ${wid} (${wilayaLabel}) n'est pas couverte à domicile par ZR Express.`,
+        });
+        continue;
+      }
 
       let chosenHub: ZrDeskOption | undefined;
       if (deliveryType === "pickup-point") {
@@ -1047,7 +1121,7 @@ export async function shipZrOrders(
           results.push({
             orderId: order.id,
             ok: false,
-            error: `Aucun point relais (Hub) ZR Express disponible pour la wilaya ${wid}`,
+            error: `Aucun point relais (Hub) ZR Express disponible pour la wilaya ${wid} (${wilayaLabel}).`,
           });
           continue;
         }
@@ -1077,12 +1151,12 @@ export async function shipZrOrders(
         results.push({
           orderId: order.id,
           ok: false,
-          error: `Commune ZR Express introuvable pour la wilaya ${wid}`,
+          error: `Commune ZR Express introuvable pour la wilaya ${wid} (${wilayaLabel}).`,
         });
         continue;
       }
 
-      const cleanPhone = cleanAlgerianPhone(order.phone);
+      const intlPhone = formatZrInternationalPhone(order.phone);
       const amount = Math.max(
         0,
         Math.min(150_000, Math.round(Number(input.montant ?? order.total ?? 0)))
@@ -1091,7 +1165,7 @@ export async function shipZrOrders(
       const orderedProducts = [
         {
           ...(input.zrProductId ? { productId: input.zrProductId } : {}),
-          ...(input.zrProductSku ? { ProductSku: input.zrProductSku } : {}),
+          ...(input.zrProductId && input.zrProductSku ? { ProductSku: input.zrProductSku } : {}),
           productName: (
             input.zrProductName ||
             [order.product, order.color, order.size].filter(Boolean).join(" — ") ||
@@ -1116,12 +1190,20 @@ export async function shipZrOrders(
       const description =
         summaryDesc.length >= 2 ? summaryDesc.slice(0, 250) : "Commande Miss Sensuelle";
 
+      const rawCustomerName = (order.customer || "").trim();
+      const safeCustomerName =
+        rawCustomerName.length >= 2
+          ? rawCustomerName.slice(0, 100)
+          : rawCustomerName
+            ? `Client ${rawCustomerName}`.slice(0, 100)
+            : "Client Miss Sensuelle";
+
       const body: Record<string, unknown> = {
         customer: {
           customerId: randomUUID(),
-          name: (order.customer || "Client").trim().slice(0, 100),
+          name: safeCustomerName,
           phone: {
-            number1: cleanPhone || order.phone.trim(),
+            number1: intlPhone,
           },
         },
         orderedProducts,
@@ -1133,25 +1215,18 @@ export async function shipZrOrders(
 
       if (deliveryType === "pickup-point" && chosenHub) {
         body.hubId = chosenHub.id;
-        if (districtTerritoryId) {
-          body.deliveryAddress = {
-            cityTerritoryId: chosenHub.cityTerritoryId || cityTerritoryId,
-            districtTerritoryId,
-            street: chosenHub.adresse || chosenHub.nom_bureau,
-            city: WILAYA_FRENCH_NAMES[wid] || order.wilaya,
-            district: chosenHub.commune || matchedCommune?.commune || order.commune || "",
-          };
-        }
       } else {
         body.deliveryAddress = {
           cityTerritoryId,
           districtTerritoryId,
-          street: (order.address || order.commune || WILAYA_FRENCH_NAMES[wid] || "Algérie").slice(
-            0,
-            180
-          ),
-          city: WILAYA_FRENCH_NAMES[wid] || order.wilaya,
+          street: (order.address || order.commune || wilayaLabel || "Algérie").slice(0, 180),
+          city: wilayaLabel,
           district: matchedCommune?.commune || loc.commune || order.commune || "",
+          postalCode:
+            matchedCommune?.postalCode ||
+            locations.wilayaPostalCode ||
+            `${String(wid).padStart(2, "0")}000`,
+          country: "algeria",
         };
       }
 

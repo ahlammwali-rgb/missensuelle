@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetZrExpressTestState,
+  formatZrInternationalPhone,
   getZrFees,
   getZrLocations,
   getZrStatus,
@@ -43,10 +44,14 @@ describe("ZR Express v1 carrier integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("normalizes base URL cleanly without duplicating /api/v1", () => {
+  it("normalizes base URL and international E.164 Algerian phones cleanly", () => {
     expect(normalizeZrExpressBaseUrl("https://api.zrexpress.app/")).toBe("https://api.zrexpress.app");
     expect(normalizeZrExpressBaseUrl("https://api.zrexpress.app/api/v1/")).toBe("https://api.zrexpress.app");
     expect(normalizeZrExpressBaseUrl("api.zrexpress.app")).toBe("https://api.zrexpress.app");
+    expect(formatZrInternationalPhone("0560849761")).toBe("+213560849761");
+    expect(formatZrInternationalPhone("+213699880353")).toBe("+213699880353");
+    expect(formatZrInternationalPhone("00213550112233")).toBe("+213550112233");
+    expect(formatZrInternationalPhone("771929576")).toBe("+213771929576");
   });
 
   it("validates credentials, resolves territories/hubs/rates, creates and validates home & pickup-point parcels", async () => {
@@ -263,8 +268,11 @@ describe("ZR Express v1 carrier integration", () => {
     const postHome = calls.find(
       c => c.url.endsWith("/api/v1/parcels") && c.body?.externalId === homeOrder.id
     );
+    expect(postHome?.body?.customer?.phone?.number1).toBe("+213551234567");
     expect(postHome?.body?.deliveryAddress?.cityTerritoryId).toBe("wil-16");
     expect(postHome?.body?.deliveryAddress?.districtTerritoryId).toBe("com-1602");
+    expect(postHome?.body?.deliveryAddress?.country).toBe("algeria");
+    expect(postHome?.body?.deliveryAddress?.postalCode).toBe("16000");
 
     const pickupRes = await shipZrOrders(
       [pickupOrder],
@@ -278,6 +286,57 @@ describe("ZR Express v1 carrier integration", () => {
       tracking: "ZR-ALG-1002",
       readyToShip: false,
     });
+
+    const postPickup = calls.find(
+      c => c.url.endsWith("/api/v1/parcels") && c.body?.externalId === pickupOrder.id
+    );
+    expect(postPickup?.body?.customer?.phone?.number1).toBe("+213661234567");
+    expect(postPickup?.body?.hubId).toBe("hub-16-central");
+    expect(postPickup?.body?.deliveryAddress).toBeUndefined();
+
+    // Ensure detailed RFC7807 validation messages from ZR Express are preserved in ship results
+    const validationOrderCreated = await submitCheckoutOrder({
+      token: "990e8400-e29b-41d4-a716-446655440099",
+      payload: {
+        source: "abaya",
+        customer: "Test Error Detail",
+        phone: "0550998877",
+        wilaya: "Alger",
+        commune: "Hydra",
+        address: "Hydra",
+        note: "",
+        delivery: "home",
+        items: [{ productId: "p-007", quantity: 1, color: "Noir", size: "M" }],
+      },
+    });
+    const validationOrder = (await listCheckoutOrders()).find(
+      o => o.dbId === validationOrderCreated.orderId
+    )!;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          title: "General.Validation",
+          status: 400,
+          detail: "One or more validation errors occurred",
+          errors: [
+            {
+              code: "PredicateValidator",
+              description: "Phone_Number1 must be a valid international phone number.",
+            },
+          ],
+        }),
+        { status: 400 }
+      )
+    ) as typeof fetch;
+    const errRes = await shipZrOrders(
+      [validationOrder],
+      [{ orderId: validationOrder.id, deliveryMode: "home", commune: "Hydra" }],
+      true
+    );
+    expect(errRes[0]?.ok).toBe(false);
+    expect(errRes[0]?.error).toContain("Phone_Number1 must be a valid international phone number.");
+    globalThis.fetch = prevFetch;
 
     const validated = await validateZrOrder("ZR-ALG-1002");
     expect(validated.ok).toBe(true);

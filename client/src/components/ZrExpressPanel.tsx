@@ -550,6 +550,10 @@ function ZrShipRow({
 
   const communes = locationsQuery.data?.communes || [];
   const stopdesks = locationsQuery.data?.stopdesks || [];
+  const unsupportedHome =
+    row.selected && row.deliveryMode === "home" && locationsQuery.data?.hasHomeDelivery === false;
+  const unsupportedOffice =
+    row.selected && row.deliveryMode === "office" && Boolean(locationsQuery.data) && stopdesks.length === 0;
   const fee = shippingFeeFor(rates, order.wilaya, row.deliveryMode, order.productId ? [order.productId] : []);
 
   useEffect(() => {
@@ -585,6 +589,12 @@ function ZrShipRow({
             {order.phone} · {loc.wilaya || order.wilaya} ({row.commune || loc.commune || order.commune}) ·{" "}
             {order.product} {order.color} {order.size} x{order.quantity}
           </span>
+          {unsupportedHome && !error && (
+            <em className="ecom-err">⚠️ Wilaya non couverte à domicile par ZR Express</em>
+          )}
+          {unsupportedOffice && !error && (
+            <em className="ecom-err">⚠️ Aucun point relais (Hub) ZR dans cette wilaya</em>
+          )}
           {error && <em className="ecom-err">❌ {error}</em>}
         </div>
       </label>
