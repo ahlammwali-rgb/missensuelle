@@ -5,7 +5,7 @@ import { abayaCommunesByWilaya, abayaWilayas } from "@/lib/abaya-communes";
 import { coatImages } from "@/lib/coat-images";
 import { getProduct, type Product } from "@/lib/store-data";
 import { trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import { CheckoutDraftNotice } from "@/components/CheckoutDraftNotice";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
@@ -100,11 +100,7 @@ export default function CoatLanding({ product, quantity = 1 }: { product: Produc
   const current: CoatColor = color === "white" ? "white" : "black";
   const images = coatImages[current];
   const abaya = getProduct("abaya-royal-emerald");
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
   const communes = abayaCommunesByWilaya[wilaya] ?? [];
   const total = product.price * quantity;
   const homeFee = wilaya ? shippingFeeFor(ratesQuery.data?.rates, wilaya, "home", [product.id]) : null;

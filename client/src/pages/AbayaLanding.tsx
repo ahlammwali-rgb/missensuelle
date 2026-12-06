@@ -5,7 +5,7 @@ import { abayaCommunesByWilaya, abayaWilayas } from "@/lib/abaya-communes";
 import { abayaImages } from "@/lib/abaya-images";
 import { getProduct, type Product } from "@/lib/store-data";
 import { trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { isFreeShippingProduct, shippingFeeFor } from "@shared/shipping";
 import { CheckoutDraftNotice } from "@/components/CheckoutDraftNotice";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
@@ -143,12 +143,7 @@ export default function AbayaLanding({ product, quantity = 1 }: { product: Produ
     ? abayaImages.colorPreviews[current]
     : { thumb: selectedColorChoice.thumb, caption: selectedColorChoice.label };
   const doudoune = getProduct("doudoune-hiver-luxe");
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    enabled: !isBuiltIn,
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates({ enabled: !isBuiltIn });
 
   const communes = abayaCommunesByWilaya[wilaya] ?? [];
   const unitPrice = isBuiltIn ? 7500 : (product.price || 7500);

@@ -35,6 +35,8 @@ export type OrderAttribution = {
 
 export const checkoutPayloadSchema = z.object({
   source: z.enum(["abaya", "coat", "product", "cart"]),
+  storeId: z.string().trim().max(64).optional(),
+  storeSlug: z.string().trim().max(64).optional(),
   customer: z.string().trim().max(160).default(""),
   phone: z.string().trim().max(40).default(""),
   wilaya: z.string().trim().max(120).default(""),
@@ -232,6 +234,8 @@ export type StaffActivityLog = {
 };
 
 export const adminCreateOrderSchema = z.object({
+  storeId: z.string().trim().max(64).optional(),
+  storeName: z.string().trim().max(80).optional(),
   customer: z.string().trim().min(1).max(160),
   phone: z.string().trim().min(6).max(32),
   productId: z.string().trim().min(1).max(64).optional(),
@@ -262,7 +266,7 @@ export type SaveDraftResult = { sessionId: number; accepted: boolean };
 export type CheckoutOrder = {
   dbId: number; id: string; createdAt: string; customer: string; phone: string; product: string;
   quantity: number; total: number; wilaya: string; commune: string; address: string; note: string;
-  productId?: string; color?: string; size?: string; delivery?: "home" | "office";
+  productId?: string; storeId?: string; storeName?: string; color?: string; size?: string; delivery?: "home" | "office";
   carrier?: OrderCarrier;
   status: z.infer<typeof checkoutOrderStatusSchema>;
   returnReceived?: boolean;
@@ -301,6 +305,7 @@ export type CheckoutOrder = {
 export type AbandonedCheckout = {
   id: number; createdAt: string; updatedAt: string; customer: string; phone: string; product: string;
   quantity: number; total: number; wilaya: string; commune: string; address: string; note: string;
+  storeId?: string; storeName?: string;
   color: string; size: string; delivery: "home" | "office";
   activity: "in_progress" | "abandoned";
   recoveryStatus: z.infer<typeof recoveryStatusSchema>;

@@ -15,7 +15,7 @@ import {
 } from "@/lib/checkout-api";
 import { getCatalogProducts, type Product } from "@/lib/store-data";
 import { initializePixels, trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import "./perruque-template.css";
 
@@ -216,11 +216,7 @@ export default function PerruqueLanding({
   }, []);
 
   // Shipping rates from E-com Delivery
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
 
   const wilayaCleanName = useMemo(() => {
     if (!wilaya) return "";

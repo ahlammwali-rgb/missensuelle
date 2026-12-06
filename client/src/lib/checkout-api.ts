@@ -11,6 +11,38 @@ export type CheckoutApiError = Error & { status?: number };
 
 type CheckoutResponse = { error?: string };
 
+let activeBrowserStore: { id?: string; slug?: string } = {};
+
+export function setActiveBrowserStore(store: { id?: string; slug?: string } | null | undefined) {
+  activeBrowserStore = store ? { id: store.id, slug: store.slug } : {};
+}
+
+export function getActiveBrowserStore(): { id?: string; slug?: string } {
+  if (activeBrowserStore.id || activeBrowserStore.slug) return activeBrowserStore;
+  if (typeof window !== "undefined") {
+    const pathname = window.location.pathname || "/";
+    const match = pathname.match(/^\/boutique\/([^/]+)/i);
+    if (match?.[1]) {
+      return { id: match[1].toLowerCase(), slug: match[1].toLowerCase() };
+    }
+  }
+  return {};
+}
+
+function enrichCheckoutPayload(payload: CheckoutPayload): CheckoutPayload {
+  const storeCtx = getActiveBrowserStore();
+  const withStore: CheckoutPayload = {
+    ...payload,
+    ...(payload.storeId ? {} : storeCtx.id ? { storeId: storeCtx.id } : {}),
+    ...(payload.storeSlug ? {} : storeCtx.slug ? { storeSlug: storeCtx.slug } : {}),
+  };
+  if (withStore.tracking) return withStore;
+  return {
+    ...withStore,
+    tracking: readBrowserTrackingContext() as CheckoutPayload["tracking"],
+  };
+}
+
 async function postJson<T>(path: string, body: unknown, keepalive = false): Promise<T> {
   let response: Response;
   try {
@@ -41,17 +73,18 @@ async function postJson<T>(path: string, body: unknown, keepalive = false): Prom
 }
 
 export function saveCheckoutDraft(input: SaveDraftInput, keepalive = false): Promise<SaveDraftResult> {
-  const payload = input.payload.tracking
-    ? input.payload
-    : { ...input.payload, tracking: readBrowserTrackingContext() };
-  return postJson<SaveDraftResult>("/api/checkout/draft", { ...input, payload }, keepalive);
+  return postJson<SaveDraftResult>(
+    "/api/checkout/draft",
+    { ...input, payload: enrichCheckoutPayload(input.payload) },
+    keepalive,
+  );
 }
 
 export function submitCheckoutOrder(token: string, payload: CheckoutPayload): Promise<SubmitOrderResult> {
-  const enriched = payload.tracking
-    ? payload
-    : { ...payload, tracking: readBrowserTrackingContext() };
-  return postJson<SubmitOrderResult>("/api/checkout/order", { token, payload: enriched });
+  return postJson<SubmitOrderResult>(
+    "/api/checkout/order",
+    { token, payload: enrichCheckoutPayload(payload) },
+  );
 }
 
 export function discardCheckoutDraft(input: DiscardDraftInput, keepalive = true): Promise<{ ok: true }> {

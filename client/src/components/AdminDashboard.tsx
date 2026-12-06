@@ -29,6 +29,7 @@ import {
 import { formatDZD, getCatalogProducts, type Order, type OrderStatus } from "@/lib/store-data";
 import { formatOrderDate, getOrderStats, parseOrderDate } from "@/lib/admin-orders";
 import type { VisitAnalyticsData } from "@shared/siteVisits";
+import { DEFAULT_STORE_ID, type StoreBrandConfig } from "@shared/stores";
 import { VisitsAnalyticsChart } from "@/components/VisitsAnalyticsChart";
 import {
   GcomeKpiBellIcon,
@@ -60,6 +61,9 @@ type Props = {
   onCreateOrder?: () => void;
   onUpdateStatus?: (id: string, status: OrderStatus) => void;
   onSetCarrier?: (id: string, carrier: "ecom" | "ecotrack" | "zrexpress") => void;
+  stores?: StoreBrandConfig[];
+  activeStoreId?: string;
+  setActiveStoreId?: (storeId: string) => void;
   heroBanner?: ReactNode;
   stockPanel: ReactNode;
   visitAnalytics?: VisitAnalyticsData;
@@ -181,6 +185,9 @@ export function AdminDashboard({
   onCreateOrder,
   onUpdateStatus,
   onSetCarrier,
+  stores,
+  activeStoreId,
+  setActiveStoreId,
   heroBanner,
   stockPanel,
   visitAnalytics,
@@ -640,6 +647,52 @@ export function AdminDashboard({
             </p>
           )}
 
+          {stores && stores.length > 1 && setActiveStoreId && (
+            <div
+              className="app-status-carousel"
+              style={{ marginBottom: 10, paddingTop: 2 }}
+              role="group"
+              aria-label="Filtrer par boutique"
+            >
+              <button
+                type="button"
+                className={`app-status-tab ${!activeStoreId || activeStoreId === "all" ? "active" : ""}`}
+                onClick={() => setActiveStoreId("all")}
+              >
+                🏪 Toutes boutiques
+              </button>
+              {stores.map(st => {
+                const count = allOrders?.filter(o => (o.storeId || DEFAULT_STORE_ID) === st.id).length ?? 0;
+                const isSel = activeStoreId === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`app-status-tab ${isSel ? "active" : ""}`}
+                    style={
+                      isSel
+                        ? { borderColor: st.accentColor || "#6366f1", background: `${st.accentColor || "#6366f1"}18` }
+                        : undefined
+                    }
+                    onClick={() => setActiveStoreId(st.id)}
+                  >
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 8,
+                        height: 8,
+                        borderRadius: 999,
+                        background: st.accentColor || "#6366f1",
+                        marginRight: 6,
+                      }}
+                    />
+                    {st.name} <span>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Status Tabs Carousel */}
           <div className="app-status-carousel" role="tablist">
             <button
@@ -759,6 +812,26 @@ export function AdminDashboard({
                       {order.status === "transferee" && (
                         <span className="aoc-carrier-tag">E-com Delivery</span>
                       )}
+                      {(() => {
+                        const sid = order.storeId || DEFAULT_STORE_ID;
+                        const matchedStore = stores?.find(s => s.id === sid);
+                        const label = order.storeName || matchedStore?.name;
+                        if (!label || ((stores?.length ?? 0) <= 1 && sid === DEFAULT_STORE_ID)) return null;
+                        const accent = matchedStore?.accentColor || (sid === DEFAULT_STORE_ID ? "#ec4899" : "#6366f1");
+                        return (
+                          <span
+                            className="gcome-meta-badge"
+                            style={{
+                              background: `${accent}1a`,
+                              color: accent,
+                              border: `1px solid ${accent}40`,
+                            }}
+                            title={`Boutique : ${label}`}
+                          >
+                            🏪 {label}
+                          </span>
+                        );
+                      })()}
                       {order.isDelivered && (
                         <span className="gcome-meta-badge gcome-meta-badge--green">
                           📦 Livrée ✅

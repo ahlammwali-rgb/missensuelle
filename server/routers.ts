@@ -53,6 +53,8 @@ import {
 } from "./checkout";
 import { fetchSheetRows, getStoredSheetConfig, setStoredSheetConfig } from "./googleSheet";
 import { getDb, listStoreProducts, updateStoreOrderStatus } from "./db";
+import { getConfiguredShippingRates, getShippingRateDiagnostics } from "./shippingRatesService";
+import { shippingRateSourceSchema, upsertStoreInputSchema } from "../shared/stores";
 import {
   clearEcomCredentials,
   EcomError,
@@ -93,19 +95,25 @@ import { VAPID_PUBLIC_KEY, sendAdminPushNotification } from "./webPush";
 import {
   appendStaffActivityLog,
   deleteStaffMember,
+  deleteStoreConfig,
   findStaffMemberByCode,
   getDispatchSettings,
   getNotificationPreferences,
   getPublicPixelSecretsStatus,
   getServerPixelConfig,
+  getShippingRateSource,
   getStaffActivityLogs,
   getStaffMembers,
+  getStoreBySlugOrId,
+  getStoresList,
   savePushSubscriptionRecord,
   setDispatchSettings,
   setNotificationPreferences,
   setServerPixelConfig,
   setServerPixelSecrets,
+  setShippingRateSource,
   upsertStaffMember,
+  upsertStoreConfig,
 } from "./persistentStore";
 import { sendMetaCapiPurchaseEvent } from "./metaCapi";
 import { triggerStoreSave } from "./checkout";
@@ -278,10 +286,35 @@ export const appRouter = router({
   }),
   store: router({
     products: publicProcedure.query(() => listStoreProducts()),
+    stores: publicProcedure.query(async () => {
+      await ensureCheckoutStoreReady();
+      return getStoresList().filter(store => store.active !== false);
+    }),
+    storeBySlug: publicProcedure
+      .input(z.object({ slug: z.string().min(1).max(64) }))
+      .query(async ({ input }) => {
+        await ensureCheckoutStoreReady();
+        return getStoreBySlugOrId(input.slug) ?? null;
+      }),
     submitOrder: publicProcedure.input(submitOrderSchema).mutation(({ input }) => submitCheckoutOrder(input)),
     // Compatibility alias: it accepts only the validated checkout DTO, never raw order objects.
     orders: publicProcedure.input(submitOrderSchema).mutation(({ input }) => submitCheckoutOrder(input)),
-    shippingRates: publicProcedure.query(() => getShippingRates()),
+    shippingRates: publicProcedure
+      .input(
+        z
+          .object({
+            storeSlug: z.string().trim().max(64).optional(),
+            source: shippingRateSourceSchema.optional(),
+          })
+          .optional(),
+      )
+      .query(async ({ input }) => {
+        await ensureCheckoutStoreReady();
+        return getConfiguredShippingRates({
+          storeSlugOrId: input?.storeSlug,
+          carrierOverride: input?.source,
+        });
+      }),
     saveDraft: publicProcedure.input(saveDraftSchema).mutation(({ input }) => saveCheckoutDraft(input)),
     discardDraft: publicProcedure.input(discardDraftSchema).mutation(({ input }) => discardCheckoutDraft(input)),
   }),
@@ -631,6 +664,45 @@ export const appRouter = router({
       await ensureCheckoutStoreReady();
       return getServerPixelConfig();
     }),
+    getShippingRateConfig: adminProcedure.query(async () => {
+      await ensureCheckoutStoreReady();
+      return getShippingRateDiagnostics();
+    }),
+    setShippingRateSource: adminProcedure
+      .input(z.object({ source: shippingRateSourceSchema }))
+      .mutation(async ({ input }) => {
+        await ensureCheckoutStoreReady();
+        setShippingRateSource(input.source);
+        triggerStoreSave();
+        return getShippingRateDiagnostics();
+      }),
+    stores: adminProcedure.query(async () => {
+      await ensureCheckoutStoreReady();
+      return getStoresList();
+    }),
+    upsertStore: adminProcedure
+      .input(upsertStoreInputSchema)
+      .mutation(async ({ input }) => {
+        await ensureCheckoutStoreReady();
+        const stores = upsertStoreConfig(input);
+        triggerStoreSave();
+        return stores;
+      }),
+    deleteStore: adminProcedure
+      .input(z.object({ id: z.string().min(1).max(64) }))
+      .mutation(async ({ input }) => {
+        await ensureCheckoutStoreReady();
+        try {
+          const stores = deleteStoreConfig(input.id);
+          triggerStoreSave();
+          return stores;
+        } catch (err) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: err instanceof Error ? err.message : "Suppression impossible.",
+          });
+        }
+      }),
     setPixelConfig: adminProcedure
       .input(
         z.object({
@@ -747,6 +819,7 @@ export const appRouter = router({
       .input(z.object({ key: z.string().min(1).max(512), token: z.string().min(1).max(512) }))
       .mutation(({ input }) => ecomGuard(() => saveEcomCredentials(input.key, input.token))),
     clearCredentials: adminProcedure.mutation(() => clearEcomCredentials()),
+    fees: adminProcedure.query(() => ecomGuard(() => getShippingRates())),
     locations: adminProcedure
       .input(z.object({ wilayaId: z.number().int().min(1).max(58) }))
       .query(({ input }) => ecomGuard(() => getEcomLocations(input.wilayaId))),

@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Order, type Product } from "@/lib/store-data";
 import { abayaCommunesByWilaya, abayaWilayas } from "@/lib/abaya-communes";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
 import { submitCheckoutOrder } from "@/lib/checkout-api";
@@ -93,7 +93,7 @@ export default function DoudouneLanding({
   const communes = selectedWilaya
     ? (abayaCommunesByWilaya[selectedWilaya] ?? [])
     : [];
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, { retry: false, staleTime: 10 * 60 * 1000, refetchOnWindowFocus: false });
+  const ratesQuery = useStoreShippingRates();
   const homeShippingFee = selectedWilaya
     ? shippingFeeFor(ratesQuery.data?.rates, selectedWilaya, "home", [product.id])
     : 0;

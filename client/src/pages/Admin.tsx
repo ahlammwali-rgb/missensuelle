@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
+import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Store, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
 import { Link } from "wouter";
 import { AdminAuthGate } from "@/components/AdminAuthGate";
 import { gcomeHref } from "@/lib/gcome-routing";
@@ -14,6 +14,9 @@ import { StatusPill } from "@/components/StoreLayout";
 import { useTheme } from "@/contexts/ThemeContext";
 import { getPixelConfig, applyServerPixelConfig, trackPixelEvent, type PixelConfig } from "@/lib/tracking";
 import { getFacebookPixelIds, getTikTokPixelIds, normalizePixelIdList } from "@shared/site-pixels";
+import { DEFAULT_STORES, DEFAULT_STORE_ID, doesProductBelongToStore, getProductStoreIds, type StoreBrandConfig } from "@shared/stores";
+import { ShippingTariffSourceCard } from "@/components/ShippingTariffSourceCard";
+import { StoresManagerPanel } from "@/components/StoresManagerPanel";
 import "./admin-responsive.css";
 import "./admin-app.css";
 import { PixelDiagnostics } from "@/components/PixelDiagnostics";
@@ -57,7 +60,7 @@ const FinancePanel = lazy(() => import("@/components/FinancePanel").then(m => ({
 const AdminBillingPanel = lazy(() => import("@/components/AdminBillingPanel").then(m => ({ default: m.AdminBillingPanel })));
 
 const actionLabels: { status: OrderStatus; label: string }[] = [{ status: "confirmee", label: "Confirmer" }, { status: "annulee", label: "Annuler" }, { status: "reportee", label: "Reporter" }, { status: "ne_repond_pas", label: "Pas de réponse" }, { status: "transferee", label: "Transférer" }];
-type AdminSection = "dashboard" | "abandoned" | "catalogue" | "settings" | "ecom" | "sheet" | "transferred" | "returns" | "staff" | "finance" | "billing" | "archives";
+type AdminSection = "dashboard" | "abandoned" | "catalogue" | "stores" | "settings" | "ecom" | "sheet" | "transferred" | "returns" | "staff" | "finance" | "billing" | "archives";
 
 function prioritizeTrackings(
   shipmentMap: Record<string, { tracking?: string } | undefined>,
@@ -214,6 +217,8 @@ function toDashboardOrder(order: CheckoutOrder): DashboardOrder {
     customer: order.customer,
     phone: order.phone,
     productId: order.productId,
+    storeId: order.storeId,
+    storeName: order.storeName,
     product: order.product,
     quantity: order.quantity,
     total: order.total,
@@ -258,8 +263,10 @@ function AdminPageContent() {
   const currentActorName = meQuery.data?.name || "Miss Sensuelle";
   const [section, setSection] = useState<AdminSection>(() => {
     const requested = new URLSearchParams(window.location.search).get("section");
-    return requested === "abandoned" || requested === "catalogue" || requested === "settings" || requested === "ecom" || requested === "sheet" || requested === "transferred" || requested === "returns" || requested === "staff" || requested === "finance" || requested === "billing" || requested === "archives" ? requested : "dashboard";
+    return requested === "abandoned" || requested === "catalogue" || requested === "stores" || requested === "settings" || requested === "ecom" || requested === "sheet" || requested === "transferred" || requested === "returns" || requested === "staff" || requested === "finance" || requested === "billing" || requested === "archives" ? requested : "dashboard";
   });
+  const [activeStoreFilter, setActiveStoreFilter] = useState<string>("all");
+  const [catalogStoreFilter, setCatalogStoreFilter] = useState<string>("all");
   const [activeStatus, setActiveStatus] = useState<"all" | OrderStatus>("all");
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState("Toutes les dates");
@@ -305,6 +312,8 @@ function AdminPageContent() {
     }
   }, [isProfileModalOpen]);
   const ordersQuery = trpc.admin.orders.useQuery(undefined, { refetchInterval: 15000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false });
+  const storesQuery = trpc.admin.stores.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  const adminStores = storesQuery.data && storesQuery.data.length > 0 ? storesQuery.data : DEFAULT_STORES;
   const visitsQuery = trpc.admin.siteVisits.useQuery(undefined, { enabled: section === "dashboard", refetchInterval: 10000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false });
   const abandonedQuery = trpc.admin.abandonedOrders.useQuery(undefined, { refetchInterval: 15000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false });
   const utils = trpc.useUtils();
@@ -927,8 +936,15 @@ function AdminPageContent() {
   const isTransferredOrShipped = (order: { id: string; status: OrderStatus }) =>
     order.status === "transferee" || Boolean(shipments[order.id]);
   const periodOrders = useMemo(
-    () => orders.filter(order => !order.archived && !isTransferredOrShipped(order) && orderMatchesPeriod(order, period)),
-    [orders, shipments, period]
+    () =>
+      orders.filter(
+        order =>
+          !order.archived &&
+          !isTransferredOrShipped(order) &&
+          orderMatchesPeriod(order, period) &&
+          (activeStoreFilter === "all" || (order.storeId || DEFAULT_STORE_ID) === activeStoreFilter),
+      ),
+    [orders, shipments, period, activeStoreFilter]
   );
   const filtered = useMemo(
     () =>
@@ -1470,7 +1486,7 @@ function AdminPageContent() {
     </div>
   );
 
-  return <div className="admin-shell gcome-shell"><aside className="admin-sidebar"><div className="admin-brand-mobile-row"><Link href="/" className="wordmark admin-wordmark gcome-logo-link"><img src="/gcome-dash-brand.png" alt="Gcome — Vendez · Gérez · Suivez" className="gcome-dash-brand-img" /><span className="gcome-dash-brand-dark-fallback"><GcomeBrand compact crownAbove hideBag /></span></Link><div className="admin-mobile-quick-top"><button type="button" className="neo-darkmode-btn mobile-top-theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Passer en Mode Clair" : "Passer en Mode Sombre"} aria-label="Basculer Mode Clair / Sombre">{theme === "dark" ? (<><Sun size={13} className="neo-sun-glow" /><span>Clair</span></>) : (<><Moon size={13} className="neo-moon-glow" /><span>Dark</span></>)}</button><button type="button" className={`neo-darkmode-btn gcome-mobile-bell-btn ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} title="Centre de notifications" aria-label="Notifications"><Bell size={14} />{notifUnreadCount > 0 && <span className="gcome-mobile-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button><button type="button" onClick={() => setIsProfileModalOpen(true)} title="Mon profil, salaire & commissions" aria-label="Mon profil et commissions" className="gcome-profile-pill"><span>{currentActorName.slice(0, 2).toUpperCase()}</span>{activeNewCount > 0 && <span className="gcome-avatar-count">{activeNewCount}</span>}</button></div></div><button type="button" className="admin-user gcome-sidebar-shop-card" onClick={() => setIsProfileModalOpen(true)} title="Voir mon salaire, évolution & commissions"><div className="admin-avatar">{currentActorName.slice(0, 2).toUpperCase()}</div><div><strong>{currentActorName}</strong><span>{isOwner ? "Boutique Active • Voir profil" : "Confirmateur • Voir salaire"}</span></div></button><nav className="admin-nav"><span className="admin-nav-label">Espace Boutique</span><button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><LayoutDashboard size={18} />Vue d'ensemble</button>{isOwner && <button className={section === "finance" ? "active" : ""} onClick={() => go("finance")}><Wallet size={18} />Finance IA <b className="nav-badge-purple">PRO</b></button>}<button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><ClipboardList size={18} />Commandes Actives <b>{activeNewCount}</b></button><button className={section === "staff" ? "active" : ""} onClick={() => go("staff")}><Users size={18} />Confirmateurs & Salaires</button><button className={section === "transferred" ? "active" : ""} onClick={() => go("transferred")}><Truck size={18} />Transférées <b className="nav-badge-purple">{transferredCount}</b></button><button className={section === "abandoned" ? "active" : ""} onClick={() => go("abandoned")}><ClipboardList size={18} />Commandes abandonnées <b>{abandonedCount === undefined ? "—" : abandonedCount}</b></button><button className={section === "sheet" ? "active" : ""} onClick={() => go("sheet")}><FileSpreadsheet size={18} />Google Sheets</button><button className={section === "ecom" ? "active" : ""} onClick={() => go("ecom")}><Truck size={18} />E-com, DHD & ZR <b>{confirmedCount}</b></button><button className={section === "returns" ? "active" : ""} onClick={() => go("returns")}><RotateCcw size={18} />Retours & Stocks</button><button className={section === "archives" ? "active" : ""} onClick={() => go("archives")}><Archive size={18} />Dispatch, Roulette &amp; Archives {archivedCount > 0 && <b>{archivedCount}</b>}</button><button className={section === "catalogue" ? "active" : ""} onClick={() => go("catalogue")}><Package size={18} />Catalogue & Studio IA <b>{catalogCount}</b></button><button onClick={() => go("catalogue")}><Users size={18} />Stocks</button><span className="admin-nav-label">Réglages</span><button onClick={() => go("staff")}><BarChart3 size={18} />Rapports & Performances</button>{isOwner && <button className={section === "billing" ? "active" : ""} onClick={() => go("billing")}><CreditCard size={18} />Abonnement <b className="nav-badge-purple">SAAS</b></button>}<button className={section === "settings" ? "active" : ""} onClick={() => go("settings")}><Settings2 size={18} />Pixels & paramètres</button></nav><Link href={gcomeHref("/")} className="back-store" style={{ marginBottom: 6 }}>✨ Site GCOME 3 en 1</Link><Link href="/" className="back-store">← Retour à la boutique</Link></aside><main className="admin-main"><header className="admin-topbar"><div><span className="eyebrow">{new Intl.DateTimeFormat("fr-DZ", { timeZone: "Africa/Algiers", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}</span><h1>{section === "billing" ? "Abonnement GCOME & SaaS" : section === "finance" ? "Finance IA & Rentabilité Nette" : section === "staff" ? "Confirmateurs, Salaires & Journal d'Activité" : section === "transferred" ? "Commandes Transférées & Suivi" : section === "returns" ? "Gestion des Retours & Stocks" : section === "archives" ? "Commandes Archivées & Roulette NRP" : section === "catalogue" ? "Studio Produits & Landing Pages" : section === "ecom" ? "E-com, DHD (EcoTrack) & ZR Express" : section === "sheet" ? "Google Sheets" : section === "settings" ? "Pixels & paramètres" : section === "abandoned" ? "Commandes abandonnées" : `Bonjour, ${currentActorName} 👑`}</h1></div><div className="admin-top-actions">
+  return <div className="admin-shell gcome-shell"><aside className="admin-sidebar"><div className="admin-brand-mobile-row"><Link href="/" className="wordmark admin-wordmark gcome-logo-link"><img src="/gcome-dash-brand.png" alt="Gcome — Vendez · Gérez · Suivez" className="gcome-dash-brand-img" /><span className="gcome-dash-brand-dark-fallback"><GcomeBrand compact crownAbove hideBag /></span></Link><div className="admin-mobile-quick-top"><button type="button" className="neo-darkmode-btn mobile-top-theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Passer en Mode Clair" : "Passer en Mode Sombre"} aria-label="Basculer Mode Clair / Sombre">{theme === "dark" ? (<><Sun size={13} className="neo-sun-glow" /><span>Clair</span></>) : (<><Moon size={13} className="neo-moon-glow" /><span>Dark</span></>)}</button><button type="button" className={`neo-darkmode-btn gcome-mobile-bell-btn ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} title="Centre de notifications" aria-label="Notifications"><Bell size={14} />{notifUnreadCount > 0 && <span className="gcome-mobile-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button><button type="button" onClick={() => setIsProfileModalOpen(true)} title="Mon profil, salaire & commissions" aria-label="Mon profil et commissions" className="gcome-profile-pill"><span>{currentActorName.slice(0, 2).toUpperCase()}</span>{activeNewCount > 0 && <span className="gcome-avatar-count">{activeNewCount}</span>}</button></div></div><button type="button" className="admin-user gcome-sidebar-shop-card" onClick={() => setIsProfileModalOpen(true)} title="Voir mon salaire, évolution & commissions"><div className="admin-avatar">{currentActorName.slice(0, 2).toUpperCase()}</div><div><strong>{currentActorName}</strong><span>{isOwner ? "Boutique Active • Voir profil" : "Confirmateur • Voir salaire"}</span></div></button><nav className="admin-nav"><span className="admin-nav-label">Espace Boutique</span><button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><LayoutDashboard size={18} />Vue d'ensemble</button>{isOwner && <button className={section === "finance" ? "active" : ""} onClick={() => go("finance")}><Wallet size={18} />Finance IA <b className="nav-badge-purple">PRO</b></button>}<button className={section === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}><ClipboardList size={18} />Commandes Actives <b>{activeNewCount}</b></button><button className={section === "staff" ? "active" : ""} onClick={() => go("staff")}><Users size={18} />Confirmateurs & Salaires</button><button className={section === "transferred" ? "active" : ""} onClick={() => go("transferred")}><Truck size={18} />Transférées <b className="nav-badge-purple">{transferredCount}</b></button><button className={section === "abandoned" ? "active" : ""} onClick={() => go("abandoned")}><ClipboardList size={18} />Commandes abandonnées <b>{abandonedCount === undefined ? "—" : abandonedCount}</b></button><button className={section === "sheet" ? "active" : ""} onClick={() => go("sheet")}><FileSpreadsheet size={18} />Google Sheets</button><button className={section === "ecom" ? "active" : ""} onClick={() => go("ecom")}><Truck size={18} />E-com, DHD & ZR <b>{confirmedCount}</b></button><button className={section === "returns" ? "active" : ""} onClick={() => go("returns")}><RotateCcw size={18} />Retours & Stocks</button><button className={section === "archives" ? "active" : ""} onClick={() => go("archives")}><Archive size={18} />Dispatch, Roulette &amp; Archives {archivedCount > 0 && <b>{archivedCount}</b>}</button><button className={section === "catalogue" ? "active" : ""} onClick={() => go("catalogue")}><Package size={18} />Catalogue & Studio IA <b>{catalogCount}</b></button><button className={section === "stores" ? "active" : ""} onClick={() => go("stores")}><Store size={18} />Mes Boutiques <b>{adminStores.length}</b></button><button onClick={() => go("catalogue")}><Users size={18} />Stocks</button><span className="admin-nav-label">Réglages</span><button onClick={() => go("staff")}><BarChart3 size={18} />Rapports & Performances</button>{isOwner && <button className={section === "billing" ? "active" : ""} onClick={() => go("billing")}><CreditCard size={18} />Abonnement <b className="nav-badge-purple">SAAS</b></button>}<button className={section === "settings" ? "active" : ""} onClick={() => go("settings")}><Settings2 size={18} />Pixels & paramètres</button></nav><Link href={gcomeHref("/")} className="back-store" style={{ marginBottom: 6 }}>✨ Site GCOME 3 en 1</Link><Link href="/" className="back-store">← Retour à la boutique</Link></aside><main className="admin-main"><header className="admin-topbar"><div><span className="eyebrow">{new Intl.DateTimeFormat("fr-DZ", { timeZone: "Africa/Algiers", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}</span><h1>{section === "billing" ? "Abonnement GCOME & SaaS" : section === "finance" ? "Finance IA & Rentabilité Nette" : section === "staff" ? "Confirmateurs, Salaires & Journal d'Activité" : section === "transferred" ? "Commandes Transférées & Suivi" : section === "returns" ? "Gestion des Retours & Stocks" : section === "archives" ? "Commandes Archivées & Roulette NRP" : section === "catalogue" ? "Studio Produits & Landing Pages" : section === "stores" ? "Multi-Boutiques & Configurations" : section === "ecom" ? "E-com, DHD (EcoTrack) & ZR Express" : section === "sheet" ? "Google Sheets" : section === "settings" ? "Pixels & paramètres" : section === "abandoned" ? "Commandes abandonnées" : `Bonjour, ${currentActorName} 👑`}</h1></div><div className="admin-top-actions">
   <button type="button" className="neo-darkmode-btn" onClick={toggleTheme} title={theme === "dark" ? "Mode Clair" : "Mode Sombre"} aria-label="Basculer Mode Sombre">
   {theme === "dark" ? (
     <>
@@ -1514,7 +1530,7 @@ function AdminPageContent() {
     <Smartphone size={14} className="topbar-pill-icon" />
     <span className="neo-btn-label" style={{ fontWeight: 700 }}>App Mobile</span>
   </button>
-  <div className="gcome-notif-wrap"><button type="button" className={`icon-button gcome-notif-bell ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} aria-label="Notifications" title="Centre de notifications"><Bell size={19} />{notifUnreadCount > 0 && <span className="gcome-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button></div><button type="button" className="admin-profile" onClick={() => setIsProfileModalOpen(true)} title="Voir mon profil, salaire & commissions" style={{ background: "transparent", border: 0, cursor: "pointer" }}><div className="admin-avatar small gcome-avatar-badge">{currentActorName.slice(0, 2).toUpperCase()}</div><ChevronDown size={16} /></button></div></header><div className="admin-content"><Suspense fallback={<section className="admin-data-state" role="status"><span className="eyebrow">Administration</span><h2>Chargement du module…</h2></section>}>{section === "billing" && isOwner ? <AdminBillingPanel notify={notify} /> : section === "finance" && isOwner ? <FinancePanel notify={notify} /> : section === "staff" ? <StaffPanel orders={serverOrders} notify={notify} onOpenOrderHistory={order => setHistoryOrderId(order.id)} onOpenOrderEdit={order => setSelected(order)} /> : section === "transferred" ? <TransferredOrdersPanel orders={activeServerOrders} notify={notify} onUpdateStatus={updateStatus} onRefreshOrders={() => void utils.admin.orders.invalidate()} focusedOrderId={focusedOrderId} onClearFocusedOrder={() => setFocusedOrderId(null)} /> : section === "returns" ? <ReturnsPanel orders={activeServerOrders} notify={notify} onRefreshOrders={() => void utils.admin.orders.invalidate()} /> : section === "archives" ? <ArchivesPanel orders={serverOrders} isOwner={isOwner} staffList={staffList} dispatchSettings={dispatchSettings} onUpdateDispatchSettings={handleUpdateDispatchSettings} onToggleStaffAvailability={handleToggleStaffAvailability} onAssignOrders={handleAssignOrders} onArchiveOrders={handleArchiveOrders} onSetCarrier={handleSetCarrierAsync} onOpenOrderHistory={order => setHistoryOrderId(order.id)} onOpenOrderEdit={order => setSelected(order)} onCallOrder={handleCallOrder} onWhatsAppOrder={handleWhatsAppOrder} /> : section === "catalogue" ? <CatalogPanel notify={notify} /> : section === "sheet" ? <GoogleSheetPanel notify={notify} onOrdersUpdated={() => void utils.admin.orders.invalidate()} /> : section === "ecom" ? <EcomDeliveryPanel orders={activeServerOrders} notify={notify} onShipped={() => void utils.admin.orders.invalidate()} /> : section === "settings" ? <TrackingSettings notify={notify} isOwner={isOwner} /> : section === "abandoned" ? <AbandonedOrders items={abandonedQuery.data ?? []} isLoading={abandonedQuery.isLoading} isError={Boolean(abandonedQuery.error)} onRetry={() => void abandonedQuery.refetch()} onConverted={() => void utils.admin.orders.invalidate()} /> : ordersQuery.isLoading ? <section className="admin-data-state" role="status"><span className="eyebrow">Données enregistrées</span><h2>Chargement des commandes…</h2><p>La vue admin attend la réponse sécurisée du serveur.</p></section> : ordersQuery.error ? <section className="admin-data-state admin-data-error" role="alert"><span className="eyebrow">Données indisponibles</span><h2>Les commandes n’ont pas pu être chargées.</h2><p>Une erreur serveur ou réseau est survenue. Les données ne sont pas remplacées par une liste vide.</p><button type="button" className="button button-gradient" onClick={() => void ordersQuery.refetch()}><RefreshCw size={16} /> Réessayer</button></section> : <AdminDashboard orders={periodOrders} allOrders={activeServerOrders} filtered={filtered} activeStatus={activeStatus} setActiveStatus={setActiveStatus} query={query} setQuery={setQuery} period={period} setPeriod={setPeriod} onSelect={order => setSelected(orderById.get(order.id) ?? null)} onCall={callCustomer} onCallOrder={handleCallOrder} onWhatsAppOrder={handleWhatsAppOrder} onOpenHistory={order => setHistoryOrderId(order.id)} onOpenPostponeModal={order => setPostponeOrderId(order.id)} onOpenCancelModal={order => setCancelOrderId(order.id)} onSetNrpLevel={(id, lvl) => updateStatusWithMeta(id, "ne_repond_pas", { nrpLevel: lvl })} onSetCarrier={handleSetCarrier} onExport={exportOrders} onCreateOrder={() => setIsCreatingOrder(true)} onUpdateStatus={updateStatus} visitAnalytics={visitsQuery.data} visitAnalyticsLoading={visitsQuery.isLoading} visitAnalyticsFetching={visitsQuery.isFetching} onRefreshVisits={() => void visitsQuery.refetch()} stockPanel={<>{gcomeHeroBanner}<StockPanel onManageCatalog={() => go("catalogue")} onOpenSheet={() => go("sheet")} /></>} />}</Suspense></div></main><AdminNotificationCenter open={isNotifOpen} onClose={() => setIsNotifOpen(false)} items={notifItems} unreadCount={notifUnreadCount} isUnread={isNotifUnread} onMarkAsRead={markNotifRead} onMarkAllAsRead={markAllNotifsRead} onSelectNotification={item => handleNotificationDeepLink(item.orderId, item.targetSection)} /><GcomeBottomWaveBar /><nav className="admin-mobile-nav gcome-bottom-dock" aria-label="Navigation admin mobile"><button type="button" className={section === "dashboard" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "dashboard" ? "page" : undefined} onClick={() => { go("dashboard"); setIsMoreMenuOpen(false); }}><LayoutDashboard size={18} /><span>Dashboard</span></button><button type="button" className={section === "transferred" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "transferred" ? "page" : undefined} onClick={() => { go("transferred"); setIsMoreMenuOpen(false); }}><Truck size={18} /><span>Transférées</span>{transferredCount > 0 && <span className="nav-count-badge gcome-red-badge">{transferredCount}</span>}</button><button type="button" className={section === "catalogue" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "catalogue" ? "page" : undefined} onClick={() => { go("catalogue"); setIsMoreMenuOpen(false); }}><Package size={18} /><span>Produits</span></button><button type="button" className="btn-nav-search" onClick={() => { setIsSearchOpen(true); setIsMoreMenuOpen(false); }} aria-label="Recherche rapide de commande"><Search size={18} /><span>Recherche</span></button><button type="button" className={isMoreMenuOpen ? "active" : ""} onClick={() => setIsMoreMenuOpen(prev => !prev)} aria-label="Plus de menus"><Menu size={18} /><span>Menu</span></button></nav>{isSearchOpen && (
+  <div className="gcome-notif-wrap"><button type="button" className={`icon-button gcome-notif-bell ${isNotifOpen ? "is-open" : ""}`} onClick={toggleNotifPanel} aria-expanded={isNotifOpen} aria-label="Notifications" title="Centre de notifications"><Bell size={19} />{notifUnreadCount > 0 && <span className="gcome-bell-badge">{notifUnreadCount > 99 ? "99+" : notifUnreadCount}</span>}</button></div><button type="button" className="admin-profile" onClick={() => setIsProfileModalOpen(true)} title="Voir mon profil, salaire & commissions" style={{ background: "transparent", border: 0, cursor: "pointer" }}><div className="admin-avatar small gcome-avatar-badge">{currentActorName.slice(0, 2).toUpperCase()}</div><ChevronDown size={16} /></button></div></header><div className="admin-content"><Suspense fallback={<section className="admin-data-state" role="status"><span className="eyebrow">Administration</span><h2>Chargement du module…</h2></section>}>{section === "billing" && isOwner ? <AdminBillingPanel notify={notify} /> : section === "finance" && isOwner ? <FinancePanel notify={notify} /> : section === "staff" ? <StaffPanel orders={serverOrders} notify={notify} onOpenOrderHistory={order => setHistoryOrderId(order.id)} onOpenOrderEdit={order => setSelected(order)} /> : section === "transferred" ? <TransferredOrdersPanel orders={activeServerOrders} notify={notify} onUpdateStatus={updateStatus} onRefreshOrders={() => void utils.admin.orders.invalidate()} focusedOrderId={focusedOrderId} onClearFocusedOrder={() => setFocusedOrderId(null)} /> : section === "returns" ? <ReturnsPanel orders={activeServerOrders} notify={notify} onRefreshOrders={() => void utils.admin.orders.invalidate()} /> : section === "archives" ? <ArchivesPanel orders={serverOrders} isOwner={isOwner} staffList={staffList} dispatchSettings={dispatchSettings} onUpdateDispatchSettings={handleUpdateDispatchSettings} onToggleStaffAvailability={handleToggleStaffAvailability} onAssignOrders={handleAssignOrders} onArchiveOrders={handleArchiveOrders} onSetCarrier={handleSetCarrierAsync} onOpenOrderHistory={order => setHistoryOrderId(order.id)} onOpenOrderEdit={order => setSelected(order)} onCallOrder={handleCallOrder} onWhatsAppOrder={handleWhatsAppOrder} /> : section === "stores" ? <StoresManagerPanel orders={serverOrders} catalog={getCatalogProducts()} notify={notify} onOpenStoreCatalog={sid => { setCatalogStoreFilter(sid); go("catalogue"); }} onOpenStoreOrders={sid => { setActiveStoreFilter(sid); go("dashboard"); }} /> : section === "catalogue" ? <CatalogPanel notify={notify} stores={adminStores} storeFilter={catalogStoreFilter} onStoreFilterChange={setCatalogStoreFilter} /> : section === "sheet" ? <GoogleSheetPanel notify={notify} onOrdersUpdated={() => void utils.admin.orders.invalidate()} /> : section === "ecom" ? <EcomDeliveryPanel orders={activeServerOrders} notify={notify} onShipped={() => void utils.admin.orders.invalidate()} /> : section === "settings" ? <TrackingSettings notify={notify} isOwner={isOwner} /> : section === "abandoned" ? <AbandonedOrders items={abandonedQuery.data ?? []} isLoading={abandonedQuery.isLoading} isError={Boolean(abandonedQuery.error)} onRetry={() => void abandonedQuery.refetch()} onConverted={() => void utils.admin.orders.invalidate()} /> : ordersQuery.isLoading ? <section className="admin-data-state" role="status"><span className="eyebrow">Données enregistrées</span><h2>Chargement des commandes…</h2><p>La vue admin attend la réponse sécurisée du serveur.</p></section> : ordersQuery.error ? <section className="admin-data-state admin-data-error" role="alert"><span className="eyebrow">Données indisponibles</span><h2>Les commandes n’ont pas pu être chargées.</h2><p>Une erreur serveur ou réseau est survenue. Les données ne sont pas remplacées par une liste vide.</p><button type="button" className="button button-gradient" onClick={() => void ordersQuery.refetch()}><RefreshCw size={16} /> Réessayer</button></section> : <AdminDashboard orders={periodOrders} allOrders={activeServerOrders} filtered={filtered} activeStatus={activeStatus} setActiveStatus={setActiveStatus} query={query} setQuery={setQuery} period={period} setPeriod={setPeriod} stores={adminStores} activeStoreId={activeStoreFilter} setActiveStoreId={setActiveStoreFilter} onSelect={order => setSelected(orderById.get(order.id) ?? null)} onCall={callCustomer} onCallOrder={handleCallOrder} onWhatsAppOrder={handleWhatsAppOrder} onOpenHistory={order => setHistoryOrderId(order.id)} onOpenPostponeModal={order => setPostponeOrderId(order.id)} onOpenCancelModal={order => setCancelOrderId(order.id)} onSetNrpLevel={(id, lvl) => updateStatusWithMeta(id, "ne_repond_pas", { nrpLevel: lvl })} onSetCarrier={handleSetCarrier} onExport={exportOrders} onCreateOrder={() => setIsCreatingOrder(true)} onUpdateStatus={updateStatus} visitAnalytics={visitsQuery.data} visitAnalyticsLoading={visitsQuery.isLoading} visitAnalyticsFetching={visitsQuery.isFetching} onRefreshVisits={() => void visitsQuery.refetch()} stockPanel={<>{gcomeHeroBanner}<StockPanel onManageCatalog={() => go("catalogue")} onOpenSheet={() => go("sheet")} /></>} />}</Suspense></div></main><AdminNotificationCenter open={isNotifOpen} onClose={() => setIsNotifOpen(false)} items={notifItems} unreadCount={notifUnreadCount} isUnread={isNotifUnread} onMarkAsRead={markNotifRead} onMarkAllAsRead={markAllNotifsRead} onSelectNotification={item => handleNotificationDeepLink(item.orderId, item.targetSection)} /><GcomeBottomWaveBar /><nav className="admin-mobile-nav gcome-bottom-dock" aria-label="Navigation admin mobile"><button type="button" className={section === "dashboard" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "dashboard" ? "page" : undefined} onClick={() => { go("dashboard"); setIsMoreMenuOpen(false); }}><LayoutDashboard size={18} /><span>Dashboard</span></button><button type="button" className={section === "transferred" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "transferred" ? "page" : undefined} onClick={() => { go("transferred"); setIsMoreMenuOpen(false); }}><Truck size={18} /><span>Transférées</span>{transferredCount > 0 && <span className="nav-count-badge gcome-red-badge">{transferredCount}</span>}</button><button type="button" className={section === "catalogue" && !isMoreMenuOpen ? "active" : ""} aria-current={section === "catalogue" ? "page" : undefined} onClick={() => { go("catalogue"); setIsMoreMenuOpen(false); }}><Package size={18} /><span>Produits</span></button><button type="button" className="btn-nav-search" onClick={() => { setIsSearchOpen(true); setIsMoreMenuOpen(false); }} aria-label="Recherche rapide de commande"><Search size={18} /><span>Recherche</span></button><button type="button" className={isMoreMenuOpen ? "active" : ""} onClick={() => setIsMoreMenuOpen(prev => !prev)} aria-label="Plus de menus"><Menu size={18} /><span>Menu</span></button></nav>{isSearchOpen && (
   <div className="admin-search-modal-overlay" onClick={() => setIsSearchOpen(false)}>
     <div className="admin-search-modal" onClick={e => e.stopPropagation()}>
       <div className="admin-search-modal-head">
@@ -1802,6 +1818,21 @@ function AdminPageContent() {
           <div className="more-item-text">
             <strong>Google Sheets</strong>
             <small>Synchronisation auto Leads & TikTok</small>
+          </div>
+          <ChevronRight size={17} className="gcome-menu-chev" />
+        </button>
+
+        <button
+          type="button"
+          className={`more-sheet-item gcome-menu-item ${section === "stores" ? "active" : ""}`}
+          onClick={() => { go("stores"); setIsMoreMenuOpen(false); }}
+        >
+          <div className="more-item-icon icon-indigo">
+            <Store size={20} />
+          </div>
+          <div className="more-item-text">
+            <strong>Mes Boutiques ({adminStores.length})</strong>
+            <small>Créer &amp; gérer Miss Sensuelle, FRiendz…</small>
           </div>
           <ChevronRight size={17} className="gcome-menu-chev" />
         </button>
@@ -2506,11 +2537,26 @@ function resolveProductTemplate(product: Product): LandingTemplateId {
   return "standard";
 }
 
-function CatalogPanel({ notify }: { notify: (message: string) => void }) {
+function CatalogPanel({
+  notify,
+  stores = DEFAULT_STORES,
+  storeFilter = "all",
+  onStoreFilterChange,
+}: {
+  notify: (message: string) => void;
+  stores?: StoreBrandConfig[];
+  storeFilter?: string;
+  onStoreFilterChange?: (next: string) => void;
+}) {
   const [catalog, setCatalog] = useState<Product[]>(() => getCatalogProducts());
   const [editing, setEditing] = useState<Product | null>(null);
   const [creatorMode, setCreatorMode] = useState<"none" | "ai" | "manual">("none");
   const [aiInitialTemplate, setAiInitialTemplate] = useState<LandingTemplateId>("pyjama");
+
+  const visibleCatalog = useMemo(() => {
+    if (!storeFilter || storeFilter === "all") return catalog;
+    return catalog.filter(p => doesProductBelongToStore(p, storeFilter));
+  }, [catalog, storeFilter]);
 
   useEffect(() => {
     const sync = () => setCatalog(getCatalogProducts());
@@ -2550,8 +2596,11 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
 
   const startCreateWithTemplate = (templateId: LandingTemplateId) => {
     const tpl = LANDING_TEMPLATES.find(t => t.id === templateId) ?? LANDING_TEMPLATES[0];
+    const defaultStoreForNew = storeFilter && storeFilter !== "all" ? [storeFilter] : [DEFAULT_STORE_ID];
     setEditing({
       ...emptyProduct,
+      storeId: defaultStoreForNew[0],
+      storeIds: defaultStoreForNew,
       landingTemplate: templateId,
       accent: tpl.accentColor,
       category: templateId === "extensions" || templateId === "petit-meche" ? "extensions" : templateId === "doudoune" || templateId === "coat" ? "vestes" : templateId === "badil" ? "beaute" : templateId === "dahab" ? "lentilles" : "mode",
@@ -2604,7 +2653,8 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
             type="button"
             className="button button-light"
             onClick={() => {
-              setEditing(null);
+              const targetStore = storeFilter && storeFilter !== "all" ? storeFilter : DEFAULT_STORE_ID;
+              setEditing({ ...emptyProduct, storeId: targetStore, storeIds: [targetStore] });
               setCreatorMode("manual");
             }}
           >
@@ -2671,7 +2721,11 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
             setEditing(null);
           }}
           onPublish={product => {
-            upsertProduct(product);
+            const enriched =
+              !product.storeIds?.length && !product.storeId && storeFilter && storeFilter !== "all"
+                ? { ...product, storeId: storeFilter, storeIds: [storeFilter] }
+                : product;
+            upsertProduct(enriched);
           }}
           onOpenAdvanced={product => {
             setEditing(product);
@@ -2684,6 +2738,7 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
         <ProductForm
           initial={editing && editing.id ? editing : (editing ?? emptyProduct)}
           catalog={catalog}
+          stores={stores}
           onCancel={() => {
             setCreatorMode("none");
             setEditing(null);
@@ -2697,10 +2752,61 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
         />
       )}
 
+      {stores.length > 1 && onStoreFilterChange && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 14,
+            alignItems: "center",
+          }}
+        >
+          <button
+            type="button"
+            className={`app-status-tab ${storeFilter === "all" ? "active" : ""}`}
+            onClick={() => onStoreFilterChange("all")}
+          >
+            Toutes les boutiques ({catalog.length})
+          </button>
+          {stores.map(st => {
+            const count = catalog.filter(p => doesProductBelongToStore(p, st.id)).length;
+            const active = storeFilter === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                className={`app-status-tab ${active ? "active" : ""}`}
+                style={active ? { borderColor: st.accentColor || "#6366f1" } : undefined}
+                onClick={() => onStoreFilterChange(st.id)}
+              >
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: st.accentColor || "#6366f1",
+                    marginRight: 6,
+                  }}
+                />
+                {st.name} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="catalog-admin-grid">
-        {catalog.map(product => {
+        {visibleCatalog.map(product => {
           const tplId = resolveProductTemplate(product);
           const tplMeta = LANDING_TEMPLATES.find(t => t.id === tplId) ?? LANDING_TEMPLATES[4];
+          const prodStoreIds = getProductStoreIds(product);
+          const primaryStore = stores.find(s => s.id === prodStoreIds[0]);
+          const pageHref =
+            primaryStore && !primaryStore.isDefault
+              ? `/${primaryStore.slug}/produit/${product.slug}`
+              : `/produit/${product.slug}`;
           return (
             <article className="catalog-admin-card" key={product.id}>
               <div className="catalog-admin-image">
@@ -2716,11 +2822,33 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
               <div className="catalog-admin-info">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                   <span className="product-category">{product.categoryLabel}</span>
-                  {product.packPrice ? (
-                    <span style={{ fontSize: 11, fontWeight: 800, color: "#be185d", background: "#fce7f3", padding: "3px 8px", borderRadius: 999 }}>
-                      Pack 2 : {formatDZD(product.packPrice)}
-                    </span>
-                  ) : null}
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                    {stores.length > 1 &&
+                      prodStoreIds.map(sid => {
+                        const st = stores.find(item => item.id === sid);
+                        if (!st) return null;
+                        return (
+                          <span
+                            key={sid}
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 800,
+                              color: st.accentColor || "#6366f1",
+                              background: `${st.accentColor || "#6366f1"}18`,
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                            }}
+                          >
+                            🏪 {st.name}
+                          </span>
+                        );
+                      })}
+                    {product.packPrice ? (
+                      <span style={{ fontSize: 11, fontWeight: 800, color: "#be185d", background: "#fce7f3", padding: "3px 8px", borderRadius: 999 }}>
+                        Pack 2 : {formatDZD(product.packPrice)}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <h3>{product.name}</h3>
                 {product.arName && (
@@ -2776,7 +2904,7 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
                     <Copy size={14} /> Dupliquer
                   </button>
                   <Link
-                    href={`/produit/${product.slug}`}
+                    href={pageHref}
                     className="button button-light"
                     style={{ textDecoration: "none" }}
                   >
@@ -2804,17 +2932,21 @@ function CatalogPanel({ notify }: { notify: (message: string) => void }) {
 function ProductForm({
   initial,
   catalog,
+  stores = DEFAULT_STORES,
   onCancel,
   onSave,
 }: {
   initial: Product;
   catalog: Product[];
+  stores?: StoreBrandConfig[];
   onCancel: () => void;
   onSave: (product: Product) => void;
 }) {
   const initialTemplate = resolveProductTemplate(initial);
   const [form, setForm] = useState<Product>(() => ({
     ...initial,
+    storeIds: getProductStoreIds(initial),
+    storeId: getProductStoreIds(initial)[0] || DEFAULT_STORE_ID,
     landingTemplate: initialTemplate,
   }));
   const [galleryList, setGalleryList] = useState<string[]>(() =>
@@ -3057,10 +3189,13 @@ function ProductForm({
         }
       : undefined;
 
+    const selectedStoreIds = getProductStoreIds(form);
     const product: Product = {
       ...form,
       id: form.id || `p-${Date.now()}`,
       slug,
+      storeIds: selectedStoreIds,
+      storeId: selectedStoreIds[0] || DEFAULT_STORE_ID,
       image: effectiveMainImage,
       landingTemplate: form.landingTemplate ?? "doudoune",
       landingConfig: syncedLandingConfig,
@@ -3545,6 +3680,54 @@ function ProductForm({
         </div>
       </div>
 
+      {stores.length > 0 && (
+        <div className="studio-step-box">
+          <div className="studio-step-header">
+            <span className="studio-step-num">🏪</span>
+            <div>
+              <h4>Boutiques où publier ce produit</h4>
+              <small>Coche les boutiques dans lesquelles ce produit sera visible (ex : Miss Sensuelle, FRiendz…)</small>
+            </div>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            {stores.map(st => {
+              const selectedIds = getProductStoreIds(form);
+              const checked = selectedIds.includes(st.id);
+              return (
+                <label
+                  key={st.id}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "8px 12px",
+                    borderRadius: 12,
+                    cursor: "pointer",
+                    border: checked ? `2px solid ${st.accentColor || "#6366f1"}` : "1px solid var(--line)",
+                    background: checked ? `${st.accentColor || "#6366f1"}14` : "transparent",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={e => {
+                      const next = e.target.checked
+                        ? Array.from(new Set([...selectedIds, st.id]))
+                        : selectedIds.filter(id => id !== st.id);
+                      const finalIds = next.length > 0 ? next : [DEFAULT_STORE_ID];
+                      setForm(cur => ({ ...cur, storeIds: finalIds, storeId: finalIds[0] }));
+                    }}
+                  />
+                  <span>{st.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="form-panel-actions">
         <button type="button" className="button button-light" onClick={onCancel}>
           Annuler
@@ -3754,6 +3937,7 @@ function TrackingSettings({
   return (
     <section className="tracking-settings">
       <MobileAppCard notify={notify} />
+      <ShippingTariffSourceCard notify={notify} />
 
       <div className="settings-hero">
         <span className="eyebrow">Mesure & acquisition</span>
@@ -4270,7 +4454,7 @@ function OrderModal({
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const ecomRatesQuery = trpc.store.shippingRates.useQuery(undefined, {
+  const ecomRatesQuery = trpc.ecom.fees.useQuery(undefined, {
     retry: false,
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -5562,7 +5746,7 @@ function CreateOrderModal({
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
+  const ratesQuery = trpc.ecom.fees.useQuery(undefined, {
     retry: false,
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,

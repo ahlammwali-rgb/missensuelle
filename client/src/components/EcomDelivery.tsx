@@ -8,6 +8,7 @@ import { adjustProductStock, formatDZD } from "@/lib/store-data";
 import { ParcelScannerModal } from "./ParcelScannerModal";
 import { EcoTrackPanel } from "./EcoTrackPanel";
 import { ZrExpressPanel } from "./ZrExpressPanel";
+import { ShippingTariffSourceCard } from "./ShippingTariffSourceCard";
 
 type RowState = {
   selected: boolean;
@@ -29,7 +30,7 @@ export function EcomDeliveryPanel({
 }) {
   const utils = trpc.useUtils();
   const statusQuery = trpc.ecom.status.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  const ratesQuery = trpc.ecom.fees.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
   const saveCredentials = trpc.ecom.saveCredentials.useMutation();
   const clearCredentials = trpc.ecom.clearCredentials.useMutation();
   const ship = trpc.ecom.ship.useMutation();
@@ -98,6 +99,7 @@ export function EcomDeliveryPanel({
           setApiToken("");
           setEditing(false);
           await utils.ecom.status.invalidate();
+          await utils.ecom.fees.invalidate();
           await utils.store.shippingRates.invalidate();
           notify(`Connecté à E-com Delivery · ${account.nom_fournisseur}`);
         },
@@ -182,6 +184,7 @@ export function EcomDeliveryPanel({
 
   return (
     <section className="ecom-delivery-panel">
+      <ShippingTariffSourceCard notify={notify} />
       {/* Switcher Transporteurs : E-com Delivery | DHD / EcoTrack API | ZR Express API */}
       <div className="ecom-carrier-switcher">
         <button
@@ -238,6 +241,7 @@ export function EcomDeliveryPanel({
                     clearCredentials.mutate(undefined, {
                       onSuccess: async () => {
                         await utils.ecom.status.invalidate();
+                        await utils.ecom.fees.invalidate();
                         await utils.store.shippingRates.invalidate();
                         notify("E-com Delivery déconnecté");
                       },

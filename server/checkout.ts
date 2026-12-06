@@ -34,7 +34,7 @@ import {
   type UpdateOrderStatusWithMetaInput,
 } from "../shared/checkout";
 import { getDb } from "./db";
-import { computeShippingFee } from "./ecomDelivery";
+import { computeConfiguredShippingFee } from "./shippingRatesService";
 import { importGoogleSheetToOrders, pushOrderToGoogleSheet } from "./googleSheet";
 import { resolveOrderAttribution, sendMetaCapiPurchaseEvent } from "./metaCapi";
 import { normalizeOrderLocation } from "../shared/shipping";
@@ -47,6 +47,7 @@ import {
   schedulePersistentStoreSave,
   getNotificationPreferences,
   getServerCatalogProducts,
+  getStoreBySlugOrId,
   hasActiveDeliveredHistory,
   hasSentVictoryTag,
   markSentVictoryTag,
@@ -54,9 +55,38 @@ import {
   pickNextAvailableStaffMember,
   setServerCatalogProducts,
 } from "./persistentStore";
+import { DEFAULT_STORE_ID, getProductStoreIds } from "../shared/stores";
 import { sendAdminPushNotification } from "./webPush";
 
 const APPROVED_BASELINE_IDS = new Set(products.map(product => product.id));
+
+function computeShippingFee(payload: CheckoutPayload) {
+  return computeConfiguredShippingFee(payload);
+}
+
+function resolveOrderStoreMeta(
+  explicitStoreIdOrSlug?: string | null,
+  productIds?: string[],
+): { storeId: string; storeName: string } {
+  const fromPayload = explicitStoreIdOrSlug?.trim() ? getStoreBySlugOrId(explicitStoreIdOrSlug) : undefined;
+  if (fromPayload) {
+    return { storeId: fromPayload.id, storeName: fromPayload.name };
+  }
+  const firstPid = productIds?.find(Boolean);
+  if (firstPid) {
+    const prod = getCanonicalProduct(firstPid) as { storeId?: string; storeIds?: string[] } | undefined;
+    if (prod) {
+      const storeIds = getProductStoreIds(prod);
+      const primary = getStoreBySlugOrId(storeIds[0]);
+      if (primary) return { storeId: primary.id, storeName: primary.name };
+    }
+  }
+  const def = getStoreBySlugOrId(DEFAULT_STORE_ID);
+  return {
+    storeId: def?.id ?? DEFAULT_STORE_ID,
+    storeName: def?.name ?? "Miss Sensuelle",
+  };
+}
 const canonicalProducts = new Map(products.map(product => [product.id, product]));
 const canonicalSlugs = new Map(products.map(product => [product.slug, product]));
 const TEN_MINUTES = 10 * 60 * 1000;
@@ -1011,6 +1041,7 @@ export async function createAdminOrder(
   const dbId = nextMemoryOrderId++;
   const normLoc = normalizeOrderLocation(parsed.wilaya, parsed.commune, parsed.address);
   const status = parsed.status || "confirmee";
+  const resolvedStore = resolveOrderStoreMeta(parsed.storeId, parsed.productId ? [parsed.productId] : []);
 
   const createdOrder: CheckoutOrder = {
     dbId,
@@ -1019,6 +1050,8 @@ export async function createAdminOrder(
     customer: parsed.customer,
     phone: parsed.phone,
     productId: parsed.productId || "p-005",
+    storeId: resolvedStore.storeId,
+    storeName: parsed.storeName || resolvedStore.storeName,
     product: parsed.product,
     quantity: parsed.quantity,
     initialQuantity: parsed.quantity,
@@ -1545,6 +1578,10 @@ export async function submitCheckoutOrder(
     const now = new Date();
     const normLoc = normalizeOrderLocation(payload.wilaya, payload.commune, payload.address);
     const totalQuantity = resolved.reduce((sum, { item }) => sum + item.quantity, 0);
+    const resolvedStore = resolveOrderStoreMeta(
+      payload.storeId || payload.storeSlug,
+      resolved.map(row => row.product.id),
+    );
     const createdOrder: CheckoutOrder = {
       dbId: orderId,
       id: number,
@@ -1552,6 +1589,8 @@ export async function submitCheckoutOrder(
       customer: payload.customer,
       phone: payload.phone,
       productId: resolved[0]?.product.id ?? payload.items[0]?.productId ?? "p-007",
+      storeId: resolvedStore.storeId,
+      storeName: resolvedStore.storeName,
       product: resolved.map(({ item, product }) => `${product.name} × ${item.quantity}`).join(", "),
       quantity: totalQuantity,
       total,
@@ -1832,6 +1871,10 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
     const number = orderNumber();
     const orderId = nextMemoryOrderId++;
     const now = new Date();
+    const resolvedStore = resolveOrderStoreMeta(
+      payload.storeId || payload.storeSlug,
+      payload.items.map(i => i.productId),
+    );
     const convertedOrder: CheckoutOrder = {
       dbId: orderId,
       id: number,
@@ -1839,6 +1882,8 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
       customer: payload.customer || "Cliente",
       phone: normalizePhone(payload.phone),
       productId: rows[0]?.product?.id ?? payload.items[0]?.productId ?? "p-007",
+      storeId: resolvedStore.storeId,
+      storeName: resolvedStore.storeName,
       product: rows.map(({ item, product }) => `${product?.name ?? item.productId} × ${item.quantity}`).join(", "),
       quantity: rows.reduce((sum, { item }) => sum + item.quantity, 0),
       total,
@@ -1911,12 +1956,18 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
       .map(session => {
         const payload = session.payload!;
         const rows = payload.items.map(item => ({ item, product: getCanonicalProduct(item.productId) }));
+        const resolvedStore = resolveOrderStoreMeta(
+          payload.storeId || payload.storeSlug,
+          payload.items.map(i => i.productId),
+        );
         return {
           id: session.id,
           createdAt: iso(session.createdAt),
           updatedAt: iso(session.updatedAt),
           customer: payload.customer,
           phone: payload.phone,
+          storeId: resolvedStore.storeId,
+          storeName: resolvedStore.storeName,
           product: rows.map(row => row.product?.name ?? row.item.productId).join(", "),
           quantity: rows.reduce((sum, row) => sum + row.item.quantity, 0),
           total: rows.reduce(

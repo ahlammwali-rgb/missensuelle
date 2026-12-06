@@ -16,7 +16,7 @@ import {
 } from "@/lib/checkout-api";
 import { getCatalogProducts, normalizeExtensionShadeName, type Product } from "@/lib/store-data";
 import { initializePixels, trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import "./extensions-template.css";
 
@@ -184,11 +184,7 @@ export default function ExtensionsLanding({
   const checkoutTrackedRef = useRef(false);
 
   // Live E-com Delivery shipping rates by Wilaya (Domicile vs Stop Desk)
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
 
   const homeShippingFee = useMemo(() => {
     if (!wilaya) return 0;

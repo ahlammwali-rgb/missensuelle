@@ -3,7 +3,7 @@ import { abayaCommunesByWilaya } from "@/lib/abaya-communes";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
 import { getCatalogProducts, type Product } from "@/lib/store-data";
 import { identifyTikTokUser, initializePixels, trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import "./badil-template.css";
 
@@ -200,11 +200,7 @@ export default function BadilLanding({ product }: { product?: Product }) {
 
   const hasUserInput = Boolean(customer.trim() || phone.trim() || wilaya || resolvedAddress);
 
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
 
   const shippingFee = useMemo(() => {
     if (!wilaya) return 0;

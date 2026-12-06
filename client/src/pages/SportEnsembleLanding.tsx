@@ -4,7 +4,7 @@ import { abayaCommunesByWilaya } from "@/lib/abaya-communes";
 import { loadRealOrders, saveRealOrders } from "@/lib/admin-orders";
 import { getProduct, type Product } from "@/lib/store-data";
 import { identifyMetaUser, identifyTikTokUser, initializePixels, trackPixelEvent } from "@/lib/tracking";
-import { trpc } from "@/lib/trpc";
+import { useStoreShippingRates } from "@/components/StoreLayout";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
 import { CheckoutDraftNotice } from "@/components/CheckoutDraftNotice";
 import { shippingFeeFor } from "@shared/shipping";
@@ -186,11 +186,7 @@ export default function SportEnsembleLanding({ product }: { product?: Product })
     return parts.join(" | ");
   }, [selectedColor, quantity]);
 
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
 
   const homeShippingFee = useMemo(() => {
     if (!wilaya) return 0;

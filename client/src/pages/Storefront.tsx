@@ -2,8 +2,9 @@ import { FormEvent, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef,
 import { Link, useLocation, useRoute } from "wouter";
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Flame, Heart, Home, LayoutGrid, MapPin, Minus, Plus, Search, ShieldCheck, ShoppingBag, Sparkles, Star, Truck, X } from "lucide-react";
 import "./home-app.css";
-import { CartDrawer, ScrollReveal, StoreFooter, StoreHeader, useLanguage } from "@/components/StoreLayout";
+import { CartDrawer, ScrollReveal, StoreBrandProvider, StoreFooter, StoreHeader, useLanguage, useStoreBrand, useStoreShippingRates } from "@/components/StoreLayout";
 import { categories, formatDZD, getCatalogProducts, getProduct, isCatalogSyncDone, darkHeroImage, beautyImage, products, type CartLine, type CategoryId, type Order, type Product, wilayas } from "@/lib/store-data";
+import { DEFAULT_STORES, DEFAULT_STORE_ID, doesProductBelongToStore, resolveStoreRouteFromPathname } from "@shared/stores";
 import { abayaCommunesByWilaya, abayaWilayas } from "@/lib/abaya-communes";
 import { trackPixelEvent } from "@/lib/tracking";
 import { trackSiteVisit } from "@/lib/visit-tracker";
@@ -12,7 +13,7 @@ import { shippingFeeFor } from "@shared/shipping";
 import { EmeraldOrder } from "@/components/AbayaOrder";
 import { CheckoutDraftNotice } from "@/components/CheckoutDraftNotice";
 import { useCheckoutDraft } from "@/components/useCheckoutDraft";
-import { submitCheckoutOrder } from "@/lib/checkout-api";
+import { submitCheckoutOrder, setActiveBrowserStore } from "@/lib/checkout-api";
 import { getAbayaPhotoLabel, isSuppliedAbayaPhoto } from "@/lib/abaya-gallery";
 
 const CoatLanding = lazy(() => import("./CoatLanding"));
@@ -46,6 +47,7 @@ function LandingFallback() {
 
 function ProductCard({ product, onAdd, index = 0 }: { product: typeof products[number]; onAdd: (product: typeof products[number]) => void; index?: number }) {
   const { lang } = useLanguage();
+  const { href } = useStoreBrand();
   const name = lang === "ar" && product.arName ? product.arName : product.name;
   const categoryLabel = lang === "ar" && product.arCategoryLabel ? product.arCategoryLabel : product.categoryLabel;
   const discountPct =
@@ -54,7 +56,7 @@ function ProductCard({ product, onAdd, index = 0 }: { product: typeof products[n
       : 0;
   return (
     <article className="app-vignette">
-      <Link href={`/produit/${product.slug}`} className="app-vignette-media">
+      <Link href={href(`/produit/${product.slug}`)} className="app-vignette-media">
         <img src={product.image} alt={name} loading="lazy" />
         <div className="app-vignette-badges">
           <span className="app-badge-tag">{product.badge ?? (lang === "ar" ? "اختيار مميز" : "Coup de cœur")}</span>
@@ -66,7 +68,7 @@ function ProductCard({ product, onAdd, index = 0 }: { product: typeof products[n
       </Link>
       <div className="app-vignette-body">
         <span className="app-vignette-cat">{categoryLabel}</span>
-        <Link href={`/produit/${product.slug}`} className="app-vignette-title">
+        <Link href={href(`/produit/${product.slug}`)} className="app-vignette-title">
           {name}
         </Link>
         <div className="app-vignette-price-row">
@@ -74,7 +76,7 @@ function ProductCard({ product, onAdd, index = 0 }: { product: typeof products[n
           {product.oldPrice && product.oldPrice > product.price && <del>{formatDZD(product.oldPrice)}</del>}
         </div>
         <div className="app-vignette-actions">
-          <Link href={`/produit/${product.slug}`} className="app-order-cta">
+          <Link href={href(`/produit/${product.slug}`)} className="app-order-cta">
             {lang === "ar" ? "اطلبي الآن" : "Commander"} <ArrowRight size={14} />
           </Link>
           <button
@@ -93,7 +95,12 @@ function ProductCard({ product, onAdd, index = 0 }: { product: typeof products[n
 
 export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) => void }) {
   const { lang } = useLanguage();
-  const catalog = useCatalogProducts();
+  const { store, href } = useStoreBrand();
+  const allCatalog = useCatalogProducts();
+  const catalog = useMemo(
+    () => allCatalog.filter(p => doesProductBelongToStore(p, store.id)),
+    [allCatalog, store.id],
+  );
   const [activeCat, setActiveCat] = useState<CategoryId | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -132,8 +139,12 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
                 <Sparkles size={20} />
               </div>
               <div>
-                <h2>{lang === "ar" ? "مرحباً بك في Miss Sensuelle" : "Bienvenue chez Miss Sensuelle"}</h2>
-                <p>{lang === "ar" ? "أزياء، جمال وتوصيل سريع لـ 58 ولاية" : "Mode, beauté & livraison 58 wilayas"}</p>
+                <h2>{lang === "ar" ? `مرحباً بك في ${store.name}` : `Bienvenue chez ${store.name}`}</h2>
+                <p>
+                  {lang === "ar"
+                    ? store.taglineAr || "أزياء، جمال وتوصيل سريع لـ 58 ولاية"
+                    : store.tagline || "Mode, beauté & livraison 58 wilayas"}
+                </p>
               </div>
             </div>
             <label className="app-search-box">
@@ -171,14 +182,14 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
                 <a href="#app-products" className="app-btn-primary">
                   {lang === "ar" ? "تسوقي الآن" : "Découvrir les produits"} <ArrowRight size={16} />
                 </a>
-                <Link href="/catalogue" className="app-btn-ghost">
+                <Link href={href("/catalogue")} className="app-btn-ghost">
                   {lang === "ar" ? "كل الكتالوج" : "Voir tout le catalogue"}
                 </Link>
               </div>
             </div>
             <div className="app-hero-visual">
               {heroSpotlight.map(item => (
-                <Link key={item.id} href={`/produit/${item.slug}`} className="app-hero-mini-card">
+                <Link key={item.id} href={href(`/produit/${item.slug}`)} className="app-hero-mini-card">
                   <img src={item.image} alt={lang === "ar" && item.arName ? item.arName : item.name} />
                   <div className="app-hero-mini-meta">
                     <strong>{lang === "ar" && item.arName ? item.arName : item.name}</strong>
@@ -202,7 +213,7 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
                 <span className="app-eyebrow">{lang === "ar" ? "التصنيفات" : "Catégories"}</span>
                 <h2>{lang === "ar" ? "اختاري الفئة التي تناسبك" : "Explore par univers"}</h2>
               </div>
-              <Link href="/catalogue" className="app-sec-link">
+              <Link href={href("/catalogue")} className="app-sec-link">
                 {lang === "ar" ? "عرض الكل" : "Tout voir"} <ArrowRight size={15} />
               </Link>
             </div>
@@ -272,17 +283,33 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
             {visibleProducts.length === 0 && (
               <div className="empty-state" style={{ marginBottom: 24 }}>
                 <div className="empty-orb">✦</div>
-                <h2>{lang === "ar" ? "لا توجد نتائج" : "Aucun produit trouvé"}</h2>
-                <button
-                  type="button"
-                  className="button button-dark"
-                  onClick={() => {
-                    setActiveCat("all");
-                    setSearchQuery("");
-                  }}
-                >
-                  {lang === "ar" ? "إظهار كل المنتجات" : "Afficher tous les produits"}
-                </button>
+                <h2>
+                  {catalog.length === 0
+                    ? lang === "ar"
+                      ? `لا توجد منتجات في ${store.name} حالياً`
+                      : `Aucun produit encore publié sur ${store.name}`
+                    : lang === "ar"
+                      ? "لا توجد نتائج"
+                      : "Aucun produit trouvé"}
+                </h2>
+                {catalog.length === 0 ? (
+                  <p style={{ maxWidth: 420, margin: "8px auto 14px", opacity: 0.78 }}>
+                    {lang === "ar"
+                      ? "قم بإضافة أو ربط المنتجات بهذا المتجر من لوحة التحكم."
+                      : `Ajoutez ou associez vos produits à « ${store.name} » depuis Admin → Catalogue & Studio IA.`}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button-dark"
+                    onClick={() => {
+                      setActiveCat("all");
+                      setSearchQuery("");
+                    }}
+                  >
+                    {lang === "ar" ? "إظهار كل المنتجات" : "Afficher tous les produits"}
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -336,7 +363,7 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
             <LayoutGrid size={19} />
             <span>{lang === "ar" ? "الفئات" : "Catégories"}</span>
           </a>
-          <Link href="/catalogue">
+          <Link href={href("/catalogue")}>
             <Sparkles size={19} />
             <span>{lang === "ar" ? "الكتالوج" : "Catalogue"}</span>
           </Link>
@@ -352,12 +379,17 @@ export function HomePage({ onAdd }: { onAdd: (product: typeof products[number]) 
 }
 
 function CataloguePage({ onAdd }: { onAdd: (product: typeof products[number]) => void }) {
-  const catalog = useCatalogProducts();
+  const { store } = useStoreBrand();
+  const allCatalog = useCatalogProducts();
+  const catalog = useMemo(
+    () => allCatalog.filter(p => doesProductBelongToStore(p, store.id)),
+    [allCatalog, store.id],
+  );
   const searchParams = new URLSearchParams(window.location.search);
   const [active, setActive] = useState<CategoryId | "all">((searchParams.get("cat") as CategoryId) || "all");
   const [query, setQuery] = useState("");
   const { lang } = useLanguage();
-  const visibleProducts = useMemo(() => catalog.filter(product => (active === "all" || product.category === active) && product.name.toLowerCase().includes(query.toLowerCase())), [active, query]);
+  const visibleProducts = useMemo(() => catalog.filter(product => (active === "all" || product.category === active) && product.name.toLowerCase().includes(query.toLowerCase())), [catalog, active, query]);
   return <><StoreHeader cartCount={0} onOpenCart={() => window.dispatchEvent(new CustomEvent("open-cart"))} /><main className="catalogue-page container"><div className="catalogue-hero"><div><span className="eyebrow">{lang === "ar" ? "اكتشفي مزاجك" : "Shop the mood"}</span><h1>{lang === "ar" ? <>كل ما<br /><em>يناسبك.</em></> : <>Tout ce qui te<br /><em>va si bien.</em></>}</h1></div><p>{lang === "ar" ? "قصات سهلة، ألوان تمنحك الابتسامة وتفاصيل جمال تجمعينها بحب." : "Des silhouettes faciles, des couleurs qui donnent le sourire et des détails beauté à collectionner."}</p></div><div className="catalogue-toolbar"><div className="filter-pills"><button className={active === "all" ? "active" : ""} onClick={() => setActive("all")}>{lang === "ar" ? "الكل" : "Tout"} <span>{catalog.length}</span></button>{categories.map(category => <button key={category.id} className={active === category.id ? "active" : ""} onClick={() => setActive(category.id)}>{lang === "ar" ? category.arLabel : category.label} <span>{catalog.filter(product => product.category === category.id).length}</span></button>)}</div><label className="search-field"><SearchIcon /><input value={query} onChange={event => setQuery(event.target.value)} placeholder={lang === "ar" ? "ابحثي عن قطعة تحبينها" : "Rechercher un coup de cœur"} /></label></div><div className="catalogue-result"><span>{visibleProducts.length} {lang === "ar" ? "قطعة" : "pièces à shopper"}</span><button className="sort-button">{lang === "ar" ? "ترتيب حسب" : "Trier par"} <b>{lang === "ar" ? "المفضلة" : "Nos favoris"}</b><ChevronDown size={15} /></button></div><div className="product-grid catalogue-grid">{visibleProducts.map((product, index) => <ProductCard key={product.id} product={product} onAdd={onAdd} index={index} />)}</div>{visibleProducts.length === 0 && <div className="empty-state"><div className="empty-orb">✦</div><h2>{lang === "ar" ? "لا توجد نتائج بعد." : "Pas encore de match."}</h2><p>{lang === "ar" ? "جربي بحثاً آخر أو اكتشفي كل القطع." : "Essaie une autre recherche ou explore toutes les pièces."}</p><button className="button button-dark" onClick={() => { setActive("all"); setQuery(""); }}>{lang === "ar" ? "إعادة التعيين" : "Réinitialiser"}</button></div>}</main><StoreFooter /></>;
 }
 
@@ -379,10 +411,14 @@ function useCatalogProducts() {
 function SearchIcon() { return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>; }
 
 function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products[number]) => void; slugOverride?: string }) {
+  const { href } = useStoreBrand();
+  const [location] = useLocation();
   const [, params] = useRoute("/produit/:slug");
   const [, paramsAlt] = useRoute("/produits/:slug");
   const [, paramsEn] = useRoute("/product/:slug");
-  const slug = slugOverride ?? params?.slug ?? paramsAlt?.slug ?? paramsEn?.slug ?? "";
+  const cleanLoc = (location || "/").replace(/\/+$/, "");
+  const nestedProdMatch = cleanLoc.match(/\/produits?\/([^/]+)$/i);
+  const slug = slugOverride ?? params?.slug ?? paramsAlt?.slug ?? paramsEn?.slug ?? nestedProdMatch?.[1] ?? "";
   const catalog = useCatalogProducts();
   const [syncDone, setSyncDone] = useState<boolean>(() => isCatalogSyncDone());
   useEffect(() => {
@@ -479,7 +515,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
   }, [product?.id]);
   useEffect(() => { document.body.classList.toggle("vest-experience", Boolean(isVest)); return () => document.body.classList.remove("vest-experience"); }, [isVest]);
   if (!product && !syncDone) return <LandingFallback />;
-  if (!product) return <div className="not-found-inline"><h1>Cette pièce a disparu.</h1><Link href="/catalogue" className="button button-dark">Retour à la boutique</Link></div>;
+  if (!product) return <div className="not-found-inline"><h1>Cette pièce a disparu.</h1><Link href={href("/catalogue")} className="button button-dark">Retour à la boutique</Link></div>;
   const displayName = lang === "ar" && product.arName ? product.arName : product.name;
   if (isVest) return <Suspense fallback={<LandingFallback />}><CoatLanding key={product.id} product={product} quantity={quantity} /></Suspense>;
   if (isEmerald) return <Suspense fallback={<LandingFallback />}><AbayaLanding key={product.id} product={product} quantity={quantity} /></Suspense>;
@@ -494,7 +530,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
   if (isDahab) return <Suspense fallback={<LandingFallback />}><DahabLanding key={product.id} product={product} /></Suspense>;
   const displayCategory = lang === "ar" && product.arCategoryLabel ? product.arCategoryLabel : product.categoryLabel;
   const displayDescription = lang === "ar" && product.arDescription ? product.arDescription : product.description;
-  return <><StoreHeader cartCount={0} onOpenCart={() => window.dispatchEvent(new CustomEvent("open-cart"))} /><main className={`product-page container ${isVest ? "vest-product-page" : ""}`}><Link href="/catalogue" className="back-link"><ArrowLeft size={16} /> Retour à la boutique</Link><div className="product-detail"><div className="detail-visual"><div className="detail-image"><img src={activeImage} alt={displayName} /><span style={{ background: product.accent }} /></div><div className="gallery-heading"><span>{lang === "ar" ? "صور المنتج" : "Photos du produit"}</span><b>{gallery.length} {lang === "ar" ? "صور" : "vues"}</b></div><div className="product-gallery">{gallery.map((image, index) => <button key={`${image}-${index}`} className={activeImage === image ? "active" : ""} onClick={() => setActiveImage(image)} aria-label={`Voir la photo ${index + 1}`}><img src={image} alt="" /></button>)}</div><div className="detail-note"><Sparkles size={16} /> {lang === "ar" ? "قطعة مختارة بحب من ميس سنسويل" : "Pièce choisie avec amour par Miss Sensuelle"}</div><a className="button button-gradient start-now-button start-now-under-gallery" href="#order" onClick={() => trackPixelEvent("InitiateCheckout", { content_ids: [product.id], value: product.price, currency: "DZD" })}>{lang === "ar" ? "ابدئي الآن" : "Commencer maintenant"} <ArrowRight size={18} /></a></div><div className="detail-copy"><span className="product-category">{displayCategory}</span><div className="detail-title-row"><h1>{displayName}</h1><button className="heart-button static"><Heart size={20} /></button></div><div className="detail-rating"><span><Star size={14} fill="currentColor" /> 4.9</span><small>·</small><span>{lang === "ar" ? "18 تقييم" : "18 avis"}</span></div><div className="detail-price"><strong>{formatDZD(product.price)}</strong>{product.oldPrice && <del>{formatDZD(product.oldPrice)}</del>}</div><p className="detail-description">{displayDescription}</p><div className="detail-option"><span>{lang === "ar" ? "اللون" : "Couleur"} <b>{selectedColor}</b></span><div className="color-options">{product.colors.map((color, index) => <button key={color} className={selectedColor === color ? "selected" : ""} onClick={() => setSelectedColor(color)}><i style={{ background: ["#9B82F6", "#F2E7D7", "#79B5FF", "#1D2433", "#C87B5B", "#F7DC5A"][index % 6] }} />{color}</button>)}</div></div><div className="detail-option"><span>{lang === "ar" ? "الكمية" : "Quantité"}</span><div className="quantity-control"><button onClick={() => setQuantity(value => Math.max(1, value - 1))}><Minus size={16} /></button><b>{quantity}</b><button onClick={() => setQuantity(value => value + 1)}><Plus size={16} /></button></div></div><div className="delivery-card"><div><Truck size={18} /><span><b>{lang === "ar" ? "توصيل في كل الجزائر" : "Livraison partout en Algérie"}</b>{lang === "ar" ? "نتصل بك للتأكيد" : "On te contacte pour confirmer"}</span></div><div><ShieldCheck size={18} /><span><b>{lang === "ar" ? "الدفع عند الاستلام" : "Paiement à la livraison"}</b>{lang === "ar" ? "ادفعي عند استلام طلبك" : "Tu paies à la réception"}</span></div></div><div className="detail-accordion"><details open><summary>{lang === "ar" ? "عن هذه القطعة" : "À propos de cette pièce"} <ChevronDown size={16} /></summary><ul>{product.details.map(detail => <li key={detail}><Check size={15} />{detail}</li>)}</ul></details><details><summary>{lang === "ar" ? "التوصيل والاسترجاع" : "Livraison & retours"} <ChevronDown size={16} /></summary><p>{lang === "ar" ? "نتواصل معك بعد تأكيد الطلب لتنظيم التوصيل حسب ولايتك." : "La livraison est organisée avec toi après confirmation téléphonique. On t'indique le délai selon ta wilaya."}</p></details></div></div></div>{isVest && <VestSalesSections product={product} />}<ProductOrderFlow product={product} quantity={quantity} /><ProductFAQ product={product} /></main><StoreFooter /></>;
+  return <><StoreHeader cartCount={0} onOpenCart={() => window.dispatchEvent(new CustomEvent("open-cart"))} /><main className={`product-page container ${isVest ? "vest-product-page" : ""}`}><Link href={href("/catalogue")} className="back-link"><ArrowLeft size={16} /> Retour à la boutique</Link><div className="product-detail"><div className="detail-visual"><div className="detail-image"><img src={activeImage} alt={displayName} /><span style={{ background: product.accent }} /></div><div className="gallery-heading"><span>{lang === "ar" ? "صور المنتج" : "Photos du produit"}</span><b>{gallery.length} {lang === "ar" ? "صور" : "vues"}</b></div><div className="product-gallery">{gallery.map((image, index) => <button key={`${image}-${index}`} className={activeImage === image ? "active" : ""} onClick={() => setActiveImage(image)} aria-label={`Voir la photo ${index + 1}`}><img src={image} alt="" /></button>)}</div><div className="detail-note"><Sparkles size={16} /> {lang === "ar" ? "قطعة مختارة بحب من ميس سنسويل" : "Pièce choisie avec amour par Miss Sensuelle"}</div><a className="button button-gradient start-now-button start-now-under-gallery" href="#order" onClick={() => trackPixelEvent("InitiateCheckout", { content_ids: [product.id], value: product.price, currency: "DZD" })}>{lang === "ar" ? "ابدئي الآن" : "Commencer maintenant"} <ArrowRight size={18} /></a></div><div className="detail-copy"><span className="product-category">{displayCategory}</span><div className="detail-title-row"><h1>{displayName}</h1><button className="heart-button static"><Heart size={20} /></button></div><div className="detail-rating"><span><Star size={14} fill="currentColor" /> 4.9</span><small>·</small><span>{lang === "ar" ? "18 تقييم" : "18 avis"}</span></div><div className="detail-price"><strong>{formatDZD(product.price)}</strong>{product.oldPrice && <del>{formatDZD(product.oldPrice)}</del>}</div><p className="detail-description">{displayDescription}</p><div className="detail-option"><span>{lang === "ar" ? "اللون" : "Couleur"} <b>{selectedColor}</b></span><div className="color-options">{product.colors.map((color, index) => <button key={color} className={selectedColor === color ? "selected" : ""} onClick={() => setSelectedColor(color)}><i style={{ background: ["#9B82F6", "#F2E7D7", "#79B5FF", "#1D2433", "#C87B5B", "#F7DC5A"][index % 6] }} />{color}</button>)}</div></div><div className="detail-option"><span>{lang === "ar" ? "الكمية" : "Quantité"}</span><div className="quantity-control"><button onClick={() => setQuantity(value => Math.max(1, value - 1))}><Minus size={16} /></button><b>{quantity}</b><button onClick={() => setQuantity(value => value + 1)}><Plus size={16} /></button></div></div><div className="delivery-card"><div><Truck size={18} /><span><b>{lang === "ar" ? "توصيل في كل الجزائر" : "Livraison partout en Algérie"}</b>{lang === "ar" ? "نتصل بك للتأكيد" : "On te contacte pour confirmer"}</span></div><div><ShieldCheck size={18} /><span><b>{lang === "ar" ? "الدفع عند الاستلام" : "Paiement à la livraison"}</b>{lang === "ar" ? "ادفعي عند استلام طلبك" : "Tu paies à la réception"}</span></div></div><div className="detail-accordion"><details open><summary>{lang === "ar" ? "عن هذه القطعة" : "À propos de cette pièce"} <ChevronDown size={16} /></summary><ul>{product.details.map(detail => <li key={detail}><Check size={15} />{detail}</li>)}</ul></details><details><summary>{lang === "ar" ? "التوصيل والاسترجاع" : "Livraison & retours"} <ChevronDown size={16} /></summary><p>{lang === "ar" ? "نتواصل معك بعد تأكيد الطلب لتنظيم التوصيل حسب ولايتك." : "La livraison est organisée avec toi après confirmation téléphonique. On t'indique le délai selon ta wilaya."}</p></details></div></div></div>{isVest && <VestSalesSections product={product} />}<ProductOrderFlow product={product} quantity={quantity} /><ProductFAQ product={product} /></main><StoreFooter /></>;
 }
 function ShoppingIcon() { return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 8h12l1 12H5L6 8Z" /><path d="M9 8a3 3 0 0 1 6 0" /></svg>; }
 
@@ -509,11 +545,7 @@ function ProductOrderFlow({ product, quantity = 1 }: { product: typeof products[
   const formRef = useRef<HTMLFormElement>(null);
   const checkoutStarted = useRef(false);
 
-  const ratesQuery = trpc.store.shippingRates.useQuery(undefined, {
-    retry: false,
-    staleTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
+  const ratesQuery = useStoreShippingRates();
 
   const communeOptions = selectedWilaya ? (abayaCommunesByWilaya[selectedWilaya] ?? [selectedWilaya]) : [];
   const subtotal = product.price * quantity;
@@ -667,20 +699,55 @@ export function CheckoutPage({ cart, onClear }: { cart: CartLine[]; onClear: () 
     });
     setOrderId(id); setSubmitted(true); onClear();
   };
-  if (submitted) return <><StoreHeader cartCount={0} onOpenCart={() => {}} /><main className="success-page container"><div className="success-confetti">✦</div><span className="eyebrow">Commande bien reçue</span><h1>Merci, c'est<br /><em>dans la boîte.</em></h1><p>On va t'appeler très vite pour confirmer les détails de ta commande et organiser la livraison.</p><div className="order-ticket"><span>Ton numéro de commande</span><strong>{orderId}</strong><small>Pense à le garder précieusement</small></div><Link href="/catalogue" className="button button-dark">Continuer mes achats <ArrowRight size={16} /></Link></main><StoreFooter /></>;
-  return <><StoreHeader cartCount={cart.reduce((sum, line) => sum + line.quantity, 0)} onOpenCart={() => {}} /><main className="checkout-page container"><Link href="/catalogue" className="back-link"><ArrowLeft size={16} /> Retour à la boutique</Link><div className="checkout-layout"><div><span className="eyebrow">Dernière étape</span><h1>On prépare ton<br /><em>colis.</em></h1><p className="checkout-intro">Remplis tes infos et on t'appelle pour confirmer. Paiement à la livraison, zéro stress.</p><form className="checkout-form" onSubmit={submit}><div className="form-section"><div className="form-section-title"><span>01</span><div><h3>Tes coordonnées</h3><p>Pour qu'on puisse te joindre facilement</p></div></div><div className="field-grid"><label>Nom complet<input name="customer" required placeholder="Ex. Imane Benali" /></label><label>Téléphone<input name="phone" required pattern="[0-9 +()-]{8,}" placeholder="05 50 00 00 00" /></label></div></div><div className="form-section"><div className="form-section-title"><span>02</span><div><h3>Où te livrer ?</h3><p>La livraison arrive jusqu'à ta porte</p></div></div><div className="field-grid"><label>Wilaya<select name="wilaya" required value={checkoutWilaya} onChange={e => setCheckoutWilaya(e.target.value)}><option value="" disabled>Choisir ta wilaya</option>{abayaWilayas.map(wilaya => <option key={wilaya} value={wilaya}>{wilaya}</option>)}</select></label><label>Commune{checkoutCommunes.length > 0 ? <select key={checkoutWilaya} name="commune" required defaultValue=""><option value="" disabled>Choisir ta commune</option>{checkoutCommunes.map(c => <option key={c} value={c}>{c}</option>)}</select> : <input name="commune" required placeholder="Commune" />}</label></div><label>Adresse complète<input name="address" required placeholder="Rue, cité, bâtiment, étage..." /></label><label>Note pour la livraison <span className="optional">Optionnel</span><textarea name="note" rows={3} placeholder="Une précision pour notre équipe ?" /></label></div><button className="button button-gradient full checkout-submit" type="submit">Confirmer ma commande <ArrowRight size={17} /></button></form></div><aside className="checkout-summary"><span className="eyebrow">Ton récap'</span><h3>Les pièces choisies</h3><div className="checkout-lines">{cart.length ? cart.map(line => <div className="checkout-line" key={line.id}><img src={line.image} alt="" /><div><strong>{line.name}</strong><span>Qté {line.quantity}</span></div><b>{formatDZD(line.price * line.quantity)}</b></div>) : <p>Ton panier est vide. <Link href="/catalogue">Retourner à la boutique</Link></p>}</div><div className="summary-total"><span>Total à payer</span><strong>{formatDZD(total)}</strong></div><div className="cod-note"><ShieldCheck size={17} /><span><b>Paiement à la livraison</b>Tu paies uniquement quand tu reçois ton colis.</span></div></aside></div></main><StoreFooter /></>;
+  const { href } = useStoreBrand();
+  if (submitted) return <><StoreHeader cartCount={0} onOpenCart={() => {}} /><main className="success-page container"><div className="success-confetti">✦</div><span className="eyebrow">Commande bien reçue</span><h1>Merci, c'est<br /><em>dans la boîte.</em></h1><p>On va t'appeler très vite pour confirmer les détails de ta commande et organiser la livraison.</p><div className="order-ticket"><span>Ton numéro de commande</span><strong>{orderId}</strong><small>Pense à le garder précieusement</small></div><Link href={href("/catalogue")} className="button button-dark">Continuer mes achats <ArrowRight size={16} /></Link></main><StoreFooter /></>;
+  return <><StoreHeader cartCount={cart.reduce((sum, line) => sum + line.quantity, 0)} onOpenCart={() => {}} /><main className="checkout-page container"><Link href={href("/catalogue")} className="back-link"><ArrowLeft size={16} /> Retour à la boutique</Link><div className="checkout-layout"><div><span className="eyebrow">Dernière étape</span><h1>On prépare ton<br /><em>colis.</em></h1><p className="checkout-intro">Remplis tes infos et on t'appelle pour confirmer. Paiement à la livraison, zéro stress.</p><form className="checkout-form" onSubmit={submit}><div className="form-section"><div className="form-section-title"><span>01</span><div><h3>Tes coordonnées</h3><p>Pour qu'on puisse te joindre facilement</p></div></div><div className="field-grid"><label>Nom complet<input name="customer" required placeholder="Ex. Imane Benali" /></label><label>Téléphone<input name="phone" required pattern="[0-9 +()-]{8,}" placeholder="05 50 00 00 00" /></label></div></div><div className="form-section"><div className="form-section-title"><span>02</span><div><h3>Où te livrer ?</h3><p>La livraison arrive jusqu'à ta porte</p></div></div><div className="field-grid"><label>Wilaya<select name="wilaya" required value={checkoutWilaya} onChange={e => setCheckoutWilaya(e.target.value)}><option value="" disabled>Choisir ta wilaya</option>{abayaWilayas.map(wilaya => <option key={wilaya} value={wilaya}>{wilaya}</option>)}</select></label><label>Commune{checkoutCommunes.length > 0 ? <select key={checkoutWilaya} name="commune" required defaultValue=""><option value="" disabled>Choisir ta commune</option>{checkoutCommunes.map(c => <option key={c} value={c}>{c}</option>)}</select> : <input name="commune" required placeholder="Commune" />}</label></div><label>Adresse complète<input name="address" required placeholder="Rue, cité, bâtiment, étage..." /></label><label>Note pour la livraison <span className="optional">Optionnel</span><textarea name="note" rows={3} placeholder="Une précision pour notre équipe ?" /></label></div><button className="button button-gradient full checkout-submit" type="submit">Confirmer ma commande <ArrowRight size={17} /></button></form></div><aside className="checkout-summary"><span className="eyebrow">Ton récap'</span><h3>Les pièces choisies</h3><div className="checkout-lines">{cart.length ? cart.map(line => <div className="checkout-line" key={line.id}><img src={line.image} alt="" /><div><strong>{line.name}</strong><span>Qté {line.quantity}</span></div><b>{formatDZD(line.price * line.quantity)}</b></div>) : <p>Ton panier est vide. <Link href="/catalogue">Retourner à la boutique</Link></p>}</div><div className="summary-total"><span>Total à payer</span><strong>{formatDZD(total)}</strong></div><div className="cod-note"><ShieldCheck size={17} /><span><b>Paiement à la livraison</b>Tu paies uniquement quand tu reçois ton colis.</span></div></aside></div></main><StoreFooter /></>;
 }
 
 export default function Storefront({ cart, onAdd, onUpdate, onClear }: { cart: CartLine[]; onAdd: (product: typeof products[number]) => void; onUpdate: (id: string, delta: number) => void; onClear: () => void }) {
   const [cartOpen, setCartOpen] = useState(false);
+  const [location] = useLocation();
+  const storesQuery = trpc.store.stores.useQuery(undefined, {
+    retry: false,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const stores = storesQuery.data && storesQuery.data.length > 0 ? storesQuery.data : DEFAULT_STORES;
+  const resolvedRoute = useMemo(() => resolveStoreRouteFromPathname(location, stores), [location, stores]);
+  useEffect(() => {
+    setActiveBrowserStore({ id: resolvedRoute.store.id, slug: resolvedRoute.store.slug });
+    return () => setActiveBrowserStore(null);
+  }, [resolvedRoute.store.id, resolvedRoute.store.slug]);
   useEffect(() => { const handler = () => setCartOpen(true); window.addEventListener("open-cart", handler); return () => window.removeEventListener("open-cart", handler); }, []);
   const count = cart.reduce((sum, line) => sum + line.quantity, 0);
   const addAndOpen = (product: typeof products[number]) => { onAdd(product); setCartOpen(true); };
-  return <><RouteContent onAdd={addAndOpen} cart={cart} onClear={onClear} /><CartDrawer cart={cart} open={cartOpen} onClose={() => setCartOpen(false)} onUpdate={onUpdate} onCheckout={() => { setCartOpen(false); window.location.href = "/commande"; }} /><div className="mobile-cart-trigger" onClick={() => setCartOpen(true)}><ShoppingIcon />{count > 0 && <b>{count}</b>}</div></>;
+  const checkoutUrl = resolvedRoute.basePath ? `${resolvedRoute.basePath}/commande` : "/commande";
+  return (
+    <StoreBrandProvider store={resolvedRoute.store} basePath={resolvedRoute.basePath}>
+      <RouteContent onAdd={addAndOpen} cart={cart} onClear={onClear} subPath={resolvedRoute.subPath} storeId={resolvedRoute.store.id} storeName={resolvedRoute.store.name} />
+      <CartDrawer cart={cart} open={cartOpen} onClose={() => setCartOpen(false)} onUpdate={onUpdate} onCheckout={() => { setCartOpen(false); window.location.href = checkoutUrl; }} />
+      <div className="mobile-cart-trigger" onClick={() => setCartOpen(true)}><ShoppingIcon />{count > 0 && <b>{count}</b>}</div>
+    </StoreBrandProvider>
+  );
 }
 
-function RouteContent({ onAdd, cart, onClear }: { onAdd: (product: typeof products[number]) => void; cart: CartLine[]; onClear: () => void }) {
+function RouteContent({
+  onAdd,
+  cart,
+  onClear,
+  subPath,
+  storeId,
+  storeName,
+}: {
+  onAdd: (product: typeof products[number]) => void;
+  cart: CartLine[];
+  onClear: () => void;
+  subPath: string;
+  storeId: string;
+  storeName: string;
+}) {
   const [location] = useLocation();
+  const { href } = useStoreBrand();
   useLayoutEffect(() => {
     try {
       if ("scrollRestoration" in window.history) {
@@ -730,18 +797,24 @@ function RouteContent({ onAdd, cart, onClear }: { onAdd: (product: typeof produc
   const [lentillesDahab] = useRoute("/lentilles-dahab");
   const [lentilles] = useRoute("/lentilles");
 
-  useEffect(() => {
-    if (home) {
-      trackSiteVisit({ productId: "__home__", productName: "Accueil Boutique", path: "/" });
-    } else if (catalogue) {
-      trackSiteVisit({ productId: "__catalogue__", productName: "Page Catalogue", path: "/catalogue" });
-    } else if (checkout) {
-      trackSiteVisit({ productId: "__checkout__", productName: "Page Commande / Panier", path: "/commande" });
-    }
-  }, [home, catalogue, checkout, location]);
+  const isStoreScoped = storeId !== DEFAULT_STORE_ID || subPath !== location;
+  const scopedHome = isStoreScoped && subPath === "/";
+  const scopedCatalogue = isStoreScoped && subPath === "/catalogue";
+  const scopedCheckout = isStoreScoped && subPath === "/commande";
+  const scopedProductMatch = isStoreScoped ? subPath.match(/^\/(?:produits?|product)\/([^/]+)$/i) : null;
 
-  if (catalogue) return <CataloguePage onAdd={onAdd} />;
-  if (product || produits || productEn) return <ProductPage onAdd={onAdd} />;
+  useEffect(() => {
+    if (home || scopedHome) {
+      trackSiteVisit({ productId: `__home__${storeId !== DEFAULT_STORE_ID ? `:${storeId}` : ""}`, productName: `Accueil ${storeName}`, path: location });
+    } else if (catalogue || scopedCatalogue) {
+      trackSiteVisit({ productId: "__catalogue__", productName: `Catalogue ${storeName}`, path: location });
+    } else if (checkout || scopedCheckout) {
+      trackSiteVisit({ productId: "__checkout__", productName: `Commande ${storeName}`, path: location });
+    }
+  }, [home, catalogue, checkout, scopedHome, scopedCatalogue, scopedCheckout, location, storeId, storeName]);
+
+  if (catalogue || scopedCatalogue) return <CataloguePage onAdd={onAdd} />;
+  if (product || produits || productEn || scopedProductMatch) return <ProductPage onAdd={onAdd} slugOverride={scopedProductMatch?.[1]} />;
   if (doudoune || doudouneAlt) return <ProductPage onAdd={onAdd} slugOverride="doudoune-hiver-luxe" />;
   if (extensions || extensionsAlt || extensionsSilk) return <ProductPage onAdd={onAdd} slugOverride="extensions-silk-wave" />;
   if (abaya || abayaAlt) return <ProductPage onAdd={onAdd} slugOverride="abaya-royal-emerald" />;
@@ -752,7 +825,7 @@ function RouteContent({ onAdd, cart, onClear }: { onAdd: (product: typeof produc
   if (petitMeche || petitMecheFull || mecheShort) return <ProductPage onAdd={onAdd} slugOverride="petit-meche" />;
   if (sport || ensembleSport || ensembleSportFemme || survetement || bershka) return <ProductPage onAdd={onAdd} slugOverride="ensemble-sport-femme" />;
   if (dahab || dahaba || lentillesDahab || lentilles) return <ProductPage onAdd={onAdd} slugOverride="lentilles-dahab" />;
-  if (checkout) return <CheckoutPage cart={cart} onClear={onClear} />;
-  if (home) return <HomePage onAdd={onAdd} />;
-  return <div className="not-found-inline"><h1>Page introuvable.</h1><Link href="/" className="button button-dark">Retour à l'accueil</Link></div>;
+  if (checkout || scopedCheckout) return <CheckoutPage cart={cart} onClear={onClear} />;
+  if (home || scopedHome) return <HomePage onAdd={onAdd} />;
+  return <div className="not-found-inline"><h1>Page introuvable.</h1><Link href={href("/")} className="button button-dark">Retour à l'accueil</Link></div>;
 }

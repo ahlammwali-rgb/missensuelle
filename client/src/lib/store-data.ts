@@ -31,6 +31,8 @@ export type Product = {
   id: string;
   slug: string;
   name: string;
+  storeId?: string;
+  storeIds?: string[];
   category: CategoryId;
   categoryLabel: string;
   price: number;
@@ -62,6 +64,8 @@ export type Order = {
   id: string;
   dbId?: number;
   createdAt: string;
+  storeId?: string;
+  storeName?: string;
   customer: string;
   phone: string;
   product: string;

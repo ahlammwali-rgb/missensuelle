@@ -25,6 +25,16 @@ import type {
   StaffMember,
   StaffMemberInput,
 } from "../shared/checkout";
+import {
+  DEFAULT_STORES,
+  DEFAULT_STORE_ID,
+  normalizeStoreSlug,
+  normalizeStoresList,
+  shippingRateSourceSchema,
+  type ShippingRateSource,
+  type StoreBrandConfig,
+  type UpsertStoreInput,
+} from "../shared/stores";
 
 export type PersistentMemorySession = {
   id: number;
@@ -139,6 +149,8 @@ type PersistedState = {
   sentVictoryTags?: string[];
   financeState?: PersistedFinanceState;
   billingState?: PersistedBillingState;
+  shippingRateSource?: ShippingRateSource;
+  stores?: StoreBrandConfig[];
 };
 
 const memoryStaffMembers = new Map<string, StaffMember>();
@@ -148,6 +160,75 @@ let memoryPixelConfig: PublicPixelConfig | null = null;
 let memoryPixelSecrets: PixelServerSecrets = { facebookCapiTokens: {} };
 let memoryFinanceState: PersistedFinanceState = createDefaultPersistedFinanceState();
 let memoryBillingState: PersistedBillingState = createDefaultBillingState();
+let memoryShippingRateSource: ShippingRateSource = "auto";
+let memoryStores: StoreBrandConfig[] = DEFAULT_STORES.map(store => ({ ...store }));
+
+export function getShippingRateSource(): ShippingRateSource {
+  return memoryShippingRateSource;
+}
+
+export function setShippingRateSource(source: ShippingRateSource): ShippingRateSource {
+  const parsed = shippingRateSourceSchema.safeParse(source);
+  memoryShippingRateSource = parsed.success ? parsed.data : "auto";
+  return memoryShippingRateSource;
+}
+
+export function getStoresList(): StoreBrandConfig[] {
+  return memoryStores.map(store => ({ ...store }));
+}
+
+export function getStoreBySlugOrId(slugOrId?: string | null): StoreBrandConfig | undefined {
+  const raw = (slugOrId || "").trim().toLowerCase();
+  if (!raw) return memoryStores.find(s => s.isDefault) ?? memoryStores[0];
+  return memoryStores.find(
+    s => s.id.toLowerCase() === raw || s.slug.toLowerCase() === raw,
+  );
+}
+
+export function upsertStoreConfig(input: UpsertStoreInput): StoreBrandConfig[] {
+  const slug =
+    input.id === DEFAULT_STORE_ID
+      ? DEFAULT_STORE_ID
+      : normalizeStoreSlug(input.slug?.trim() || input.id?.trim() || input.name);
+  const existing =
+    (input.id ? memoryStores.find(s => s.id === input.id) : undefined) ||
+    memoryStores.find(s => s.slug === slug || s.id === slug);
+  const id = existing?.id || slug;
+  const isDefault = id === DEFAULT_STORE_ID;
+  const nextStore: StoreBrandConfig = {
+    id,
+    slug: isDefault ? DEFAULT_STORE_ID : slug,
+    name: input.name.trim(),
+    tagline: (input.tagline ?? existing?.tagline ?? "").trim(),
+    taglineAr: (input.taglineAr ?? existing?.taglineAr ?? "").trim(),
+    announcement: (input.announcement ?? existing?.announcement ?? "").trim(),
+    accentColor: (input.accentColor || existing?.accentColor || (isDefault ? "#ec4899" : "#6366f1")).trim(),
+    shippingSource:
+      input.shippingSource === null
+        ? undefined
+        : input.shippingSource ?? existing?.shippingSource,
+    isDefault,
+    active: isDefault ? true : input.active !== false,
+    createdAt: existing?.createdAt || new Date().toISOString(),
+  };
+
+  const nextList = existing
+    ? memoryStores.map(s => (s.id === existing.id ? nextStore : s))
+    : [...memoryStores, nextStore];
+  memoryStores = normalizeStoresList(nextList);
+  return getStoresList();
+}
+
+export function deleteStoreConfig(storeId: string): StoreBrandConfig[] {
+  const target = storeId.trim().toLowerCase();
+  if (!target || target === DEFAULT_STORE_ID) {
+    throw new Error("La boutique principale par défaut ne peut pas être supprimée.");
+  }
+  const filtered = memoryStores.filter(s => s.id.toLowerCase() !== target && s.slug.toLowerCase() !== target);
+  const ensured = normalizeStoresList(filtered);
+  memoryStores = filtered.length === 0 ? [DEFAULT_STORES[0]] : ensured;
+  return getStoresList();
+}
 const memorySentVictoryTags = new Set<string>();
 const MAX_SENT_VICTORY_TAGS = 1500;
 
@@ -824,6 +905,16 @@ async function pushCloudState(state: PersistedState): Promise<void> {
           state.dispatchSettings ??
           existing.state?.dispatchSettings ??
           memoryDispatchSettings,
+        shippingRateSource:
+          state.shippingRateSource ??
+          existing.state?.shippingRateSource ??
+          memoryShippingRateSource,
+        stores:
+          Array.isArray(state.stores) && state.stores.length > 0
+            ? state.stores
+            : Array.isArray(existing.state?.stores) && existing.state.stores.length > 0
+              ? existing.state.stores
+              : memoryStores,
         staffMembers: state.staffMembers ?? existing.state?.staffMembers ?? getStaffMembers(),
         staffActivityLogs:
           state.staffActivityLogs ?? existing.state?.staffActivityLogs ?? memoryStaffActivityLogs,
@@ -939,6 +1030,12 @@ function mergeStateIntoMemory(
 
   if (source.dispatchSettings) {
     setDispatchSettings(source.dispatchSettings);
+  }
+  if (source.shippingRateSource) {
+    setShippingRateSource(source.shippingRateSource);
+  }
+  if (Array.isArray(source.stores) && source.stores.length > 0) {
+    memoryStores = normalizeStoresList(source.stores);
   }
 
   for (const member of source.staffMembers ?? []) {
@@ -1073,6 +1170,8 @@ export async function ensurePersistentStoreLoaded(
           pushSubscriptions: Array.from(memoryPushSubscriptions.values()),
           notificationPreferences: memoryNotificationPreferences,
           dispatchSettings: memoryDispatchSettings,
+          shippingRateSource: memoryShippingRateSource,
+          stores: memoryStores,
           staffMembers: getStaffMembers(),
           staffActivityLogs: memoryStaffActivityLogs,
           catalogProducts: memoryCatalogProducts,
@@ -1104,6 +1203,8 @@ export function schedulePersistentStoreSave(
     pushSubscriptions: Array.from(memoryPushSubscriptions.values()),
     notificationPreferences: memoryNotificationPreferences,
     dispatchSettings: memoryDispatchSettings,
+    shippingRateSource: memoryShippingRateSource,
+    stores: memoryStores,
     staffMembers: getStaffMembers(),
     staffActivityLogs: memoryStaffActivityLogs,
     catalogProducts: memoryCatalogProducts,
