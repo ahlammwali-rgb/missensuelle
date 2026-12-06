@@ -1156,6 +1156,17 @@ export async function shipZrOrders(
         continue;
       }
 
+      const sanitizeZrText = (raw: string, maxLen: number, fallback: string) => {
+        const cleaned = raw
+          .replace(/\|+/g, " · ")
+          .replace(/[\r\n\t]+/g, " ")
+          .replace(/\s{2,}/g, " ")
+          .trim()
+          .slice(0, maxLen)
+          .trim();
+        return cleaned.length >= 2 ? cleaned : fallback;
+      };
+
       const intlPhone = formatZrInternationalPhone(order.phone);
       const amount = Math.max(
         0,
@@ -1166,29 +1177,31 @@ export async function shipZrOrders(
         {
           ...(input.zrProductId ? { productId: input.zrProductId } : {}),
           ...(input.zrProductId && input.zrProductSku ? { ProductSku: input.zrProductSku } : {}),
-          productName: (
+          productName: sanitizeZrText(
             input.zrProductName ||
-            [order.product, order.color, order.size].filter(Boolean).join(" — ") ||
+              [order.product, order.color, order.size].filter(Boolean).join(" — "),
+            120,
             "Produit Miss Sensuelle"
-          ).slice(0, 120),
+          ),
           unitPrice: Math.max(0, Math.round(amount / Math.max(1, order.quantity || 1))),
           quantity: Math.max(1, Math.round(Number(order.quantity || 1))),
           stockType: input.zrProductId ? input.stockType || "local" : "none",
         },
       ];
 
-      const summaryDesc = [
-        order.product,
-        order.color,
-        order.size,
-        `x${order.quantity || 1}`,
-        input.remarque || order.note,
-      ]
-        .filter(Boolean)
-        .join(" | ")
-        .trim();
-      const description =
-        summaryDesc.length >= 2 ? summaryDesc.slice(0, 250) : "Commande Miss Sensuelle";
+      const description = sanitizeZrText(
+        [
+          order.product,
+          order.color,
+          order.size,
+          `x${order.quantity || 1}`,
+          input.remarque || order.note,
+        ]
+          .filter(Boolean)
+          .join(" - "),
+        250,
+        "Commande Miss Sensuelle"
+      );
 
       const rawCustomerName = (order.customer || "").trim();
       const safeCustomerName =

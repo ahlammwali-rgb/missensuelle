@@ -229,7 +229,7 @@ describe("ZR Express v1 carrier integration", () => {
         address: "Hydra",
         note: "",
         delivery: "home",
-        items: [{ productId: "p-007", quantity: 1, color: "Noir", size: "M" }],
+        items: [{ productId: "p-007", quantity: 1, color: "1: Noir | 2: Chocolat", size: "1: M | 2: L" }],
       },
     });
 
@@ -269,6 +269,8 @@ describe("ZR Express v1 carrier integration", () => {
       c => c.url.endsWith("/api/v1/parcels") && c.body?.externalId === homeOrder.id
     );
     expect(postHome?.body?.customer?.phone?.number1).toBe("+213551234567");
+    expect(postHome?.body?.orderedProducts?.[0]?.productName).not.toContain("|");
+    expect(postHome?.body?.description).not.toContain("|");
     expect(postHome?.body?.deliveryAddress?.cityTerritoryId).toBe("wil-16");
     expect(postHome?.body?.deliveryAddress?.districtTerritoryId).toBe("com-1602");
     expect(postHome?.body?.deliveryAddress?.country).toBe("algeria");
