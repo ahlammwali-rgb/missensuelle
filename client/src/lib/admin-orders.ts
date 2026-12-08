@@ -66,11 +66,18 @@ export function getOrderStats(orders: Order[]) {
 }
 
 export function parseOrderDate(value: string): Date | null {
-  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
-    const date = new Date(value);
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const date = new Date(`${trimmed}T12:00:00Z`);
     return Number.isFinite(date.getTime()) ? date : null;
   }
-  const match = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\D|$)/);
+  if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(trimmed)) {
+    const normalized = trimmed.includes(" ") && !trimmed.includes("T") ? trimmed.replace(" ", "T") : trimmed;
+    const date = new Date(normalized);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+  const match = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\D|$)/);
   if (!match) return null;
   const day = Number(match[1]); const month = Number(match[2]); const year = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day, 12));
@@ -84,7 +91,7 @@ function dayNumber(date: Date) {
 }
 
 export function orderMatchesPeriod(order: Order, period: string, now = new Date()): boolean {
-  if (period === "Toutes les dates") return true;
+  if (!period || period === "Toutes les dates" || period === "all") return true;
   const date = parseOrderDate(order.createdAt);
   if (!date) return false; // Une ancienne mention relative ne permet pas d'inventer une date.
   const age = dayNumber(now) - dayNumber(date);

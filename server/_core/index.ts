@@ -96,10 +96,15 @@ async function startServer() {
             });
           }
           if (!target.isDelivered) {
-            await markOrderDelivered(target.dbId, true, {
-              actorId: "webhook",
-              actorName: "DHD / EcoTrack Webhook",
-            });
+            await markOrderDelivered(
+              target.dbId,
+              true,
+              {
+                actorId: "webhook",
+                actorName: "DHD / EcoTrack Webhook",
+              },
+              result.occurredAt
+            );
           }
         }
       }
@@ -128,10 +133,15 @@ async function startServer() {
             });
           }
           if (!target.isDelivered) {
-            await markOrderDelivered(target.dbId, true, {
-              actorId: "webhook",
-              actorName: "ZR Express Webhook",
-            });
+            await markOrderDelivered(
+              target.dbId,
+              true,
+              {
+                actorId: "webhook",
+                actorName: "ZR Express Webhook",
+              },
+              result.occurredAt
+            );
           }
         }
       }

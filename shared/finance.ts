@@ -4,7 +4,7 @@ import {
   isCarrierTrackingReturned,
   type CarrierTrackingSummary,
 } from "./carrierStatus";
-import { parseCarrierTimestamp } from "./carrierHistory";
+import { getLatestCarrierHistoryStep, parseCarrierTimestamp } from "./carrierHistory";
 import type { CheckoutOrder, OrderCarrier, StaffMember } from "./checkout";
 import { wilayaIdFromName, type ShippingRate } from "./shipping";
 
@@ -643,16 +643,9 @@ function resolveDeliveredOrReturnedDateKey(
   order: CheckoutOrder,
   trk?: CarrierTrackingSummary
 ): string {
-  const hist = Array.isArray(trk?.historique) ? trk!.historique! : [];
-  let bestMs = 0;
-  for (let i = hist.length - 1; i >= 0; i--) {
-    const ms = parseCarrierTimestamp(hist[i]?.date);
-    if (ms) {
-      bestMs = ms;
-      break;
-    }
-  }
-  if (bestMs > 0) return algiersDateKey(bestMs);
+  const latestStep = getLatestCarrierHistoryStep(trk);
+  const latestMs = latestStep?.date ? parseCarrierTimestamp(latestStep.date) : null;
+  if (latestMs && latestMs > 0) return algiersDateKey(latestMs);
   if (order.deliveredAt) return algiersDateKey(order.deliveredAt);
   if (order.returnReceivedAt) return algiersDateKey(order.returnReceivedAt);
   return algiersDateKey(order.createdAt);

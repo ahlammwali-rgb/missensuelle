@@ -32,6 +32,7 @@ import type {
 } from "@shared/checkout";
 import { formatDZD, getCatalogProducts } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
+import { getAlgiersDateKey, parseOrderAlgiersDateAndHour, shiftDateKey } from "@shared/siteVisits";
 
 type Props = {
   orders: CheckoutOrder[];
@@ -89,46 +90,30 @@ function matchesPeriod(
 ): boolean {
   if (period === "all") return true;
   if (!iso) return false;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return false;
-  const targetMs = d.getTime();
+  const parsed = parseOrderAlgiersDateAndHour(iso);
+  if (!parsed) return false;
+  const dateKey = parsed.dateKey;
 
   if (period === "salary_period") {
     const startStr = (salaryStartDate || "").slice(0, 10);
     const endStr = (salaryEndDate || "").slice(0, 10);
-    if (startStr) {
-      const [sy, sm, sd] = startStr.split("-").map(Number);
-      if (!Number.isNaN(sy) && !Number.isNaN(sm) && !Number.isNaN(sd)) {
-        const startMs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
-        if (targetMs < startMs) return false;
-      }
-    }
-    if (endStr) {
-      const [ey, em, ed] = endStr.split("-").map(Number);
-      if (!Number.isNaN(ey) && !Number.isNaN(em) && !Number.isNaN(ed)) {
-        const endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime();
-        if (targetMs > endMs) return false;
-      }
-    }
+    if (startStr && dateKey < startStr) return false;
+    if (endStr && dateKey > endStr) return false;
     return true;
   }
 
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
+  const today = getAlgiersDateKey();
   if (period === "today") {
-    return targetMs >= startOfToday;
+    return dateKey === today;
   }
   if (period === "yesterday") {
-    const startOfYesterday = startOfToday - 86400000;
-    return targetMs >= startOfYesterday && targetMs < startOfToday;
+    return dateKey === shiftDateKey(today, -1);
   }
   if (period === "7days") {
-    return targetMs >= Date.now() - 7 * 86400000;
+    return dateKey >= shiftDateKey(today, -6) && dateKey <= today;
   }
   if (period === "month") {
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    return targetMs >= startOfMonth;
+    return dateKey >= `${today.slice(0, 7)}-01` && dateKey <= today;
   }
   return true;
 }
@@ -427,16 +412,26 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
           isOrderForMember(o) &&
           Boolean(o.isDelivered) &&
           !o.returnReceived &&
+          o.status !== "annulee" &&
           matchesPeriod(o.deliveredAt || o.confirmedAt || o.createdAt, period, effectiveStart, effectiveEnd)
       );
+      const isUpsellOrderForMember = (o: CheckoutOrder) =>
+        (o.upsellById === member.id ||
+          (o.upsellByName && o.upsellByName.toLowerCase() === member.name.toLowerCase())) &&
+        (o.quantity >= 2 || String(o.product || "").includes(" + "));
       const upsellOrders = orders.filter(
         o =>
-          (o.upsellById === member.id ||
-            (o.upsellByName && o.upsellByName.toLowerCase() === member.name.toLowerCase())) &&
-          (o.quantity >= 2 || String(o.product || "").includes(" + ")) &&
+          isUpsellOrderForMember(o) &&
           matchesPeriod(o.confirmedAt || o.createdAt, period, effectiveStart, effectiveEnd)
       );
-      const deliveredUpsellOrders = upsellOrders.filter(o => Boolean(o.isDelivered) && !o.returnReceived);
+      const deliveredUpsellOrders = orders.filter(
+        o =>
+          isUpsellOrderForMember(o) &&
+          Boolean(o.isDelivered) &&
+          !o.returnReceived &&
+          o.status !== "annulee" &&
+          matchesPeriod(o.deliveredAt || o.confirmedAt || o.createdAt, period, effectiveStart, effectiveEnd)
+      );
 
       const nrpOrders = assignedOrders.filter(o => o.status === "ne_repond_pas");
       const postponedOrders = assignedOrders.filter(o => o.status === "reportee");
@@ -908,7 +903,15 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
     const totalVirtual = nonOwners.reduce((sum, s) => sum + s.virtualCommissionTotal, 0);
     const totalDelivered = nonOwners.reduce((sum, s) => sum + s.deliveredCount, 0);
     const totalConfirmed = nonOwners.reduce((sum, s) => sum + s.confirmedCount, 0);
-    const storeTotalDelivered = orders.filter(o => Boolean(o.isDelivered) && !o.returnReceived).length;
+    const storeTotalDelivered = orders.filter(
+      o =>
+        Boolean(o.isDelivered) &&
+        !o.returnReceived &&
+        o.status !== "annulee" &&
+        (period === "all" || period === "salary_period"
+          ? true
+          : matchesPeriod(o.deliveredAt || o.confirmedAt || o.createdAt, period))
+    ).length;
     const avgDeliveryRate = totalConfirmed > 0 ? Math.round((totalDelivered / totalConfirmed) * 100) : 0;
     return {
       totalAcquired,
@@ -919,7 +922,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
       activeCount: nonOwners.filter(s => s.member.active).length,
       totalCount: nonOwners.length,
     };
-  }, [staffStats, orders]);
+  }, [staffStats, orders, period]);
 
   return (
     <section className="admin-panel sp-shell">
@@ -1152,7 +1155,7 @@ export function StaffPanel({ orders, notify, onOpenOrderHistory }: Props) {
           className={`sp-tab${activeTab === "deliveries" ? " is-active" : ""}`}
           onClick={() => setActiveTab("deliveries")}
         >
-          <PackageCheck size={15} /> Livrés ({shippableOrConfirmedOrders.filter(o => o.isDelivered).length})
+          <PackageCheck size={15} /> Livrés ({shippableOrConfirmedOrders.filter(o => o.isDelivered && !o.returnReceived && o.status !== "annulee").length})
         </button>
       </div>
 

@@ -146,7 +146,12 @@ export function inspectOrderCarrierHistory(
   shipmentAt?: string | null,
   nowMs: number = Date.now()
 ): OrderHistoryInspection {
-  const stage = classifyOrderHistoryStage(trk);
+  const rawStage = classifyOrderHistoryStage(trk);
+  const stage: HistoryStageId = order.returnReceived
+    ? "returned"
+    : order.isDelivered && rawStage !== "returned"
+      ? "delivered"
+      : rawStage;
   const history = Array.isArray(trk?.historique) ? trk.historique : [];
   const scanCount = history.length;
 
@@ -421,6 +426,47 @@ export function getLatestCarrierHistoryStep(
     }
   }
   return history[bestIdx] ?? history[history.length - 1] ?? null;
+}
+
+/**
+ * Extracts the authentic carrier delivery timestamp (ISO UTC) from tracking history
+ * (prefers newest step classified as delivered/encaisser, falling back to latest scan or date_creation).
+ */
+export function resolveCarrierDeliveredAtIso(
+  trk?: CarrierTrackingSummary | null,
+  fallbackIso?: string | null
+): string | undefined {
+  if (trk) {
+    const history = Array.isArray(trk.historique) ? trk.historique : [];
+    let bestDeliveredTs: number | null = null;
+    for (const step of history) {
+      if (!step?.date) continue;
+      const ts = parseCarrierTimestamp(step.date);
+      if (ts === null) continue;
+      const sitCat = classifyCarrierTracking({ situation: step.situation, etat_logistique: step.commentaire });
+      if (sitCat === "delivered" && (bestDeliveredTs === null || ts > bestDeliveredTs)) {
+        bestDeliveredTs = ts;
+      }
+    }
+    if (bestDeliveredTs !== null) {
+      return new Date(bestDeliveredTs).toISOString();
+    }
+    const latestStep = getLatestCarrierHistoryStep(trk);
+    const latestMs = latestStep?.date ? parseCarrierTimestamp(latestStep.date) : null;
+    if (latestMs !== null) {
+      return new Date(latestMs).toISOString();
+    }
+    const rawCreation = (trk as { date_creation?: string }).date_creation;
+    const createdMs = rawCreation ? parseCarrierTimestamp(rawCreation) : null;
+    if (createdMs !== null) {
+      return new Date(createdMs).toISOString();
+    }
+  }
+  if (fallbackIso) {
+    const fb = parseCarrierTimestamp(fallbackIso);
+    if (fb !== null) return new Date(fb).toISOString();
+  }
+  return undefined;
 }
 
 export interface TransferredCardStatusBadge {

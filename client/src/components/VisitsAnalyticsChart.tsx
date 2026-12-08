@@ -16,6 +16,7 @@ import {
 import {
   buildMultiMetricChartSummary,
   buildVisitDashboardSummary,
+  getAlgiersDateKey,
   type CatalogProductLike,
   type ChartViewMode,
   type GlobalChartSeriesKey,
@@ -266,6 +267,7 @@ export function VisitsAnalyticsChart({
         orders: orders.map(o => ({
           id: o.id || "",
           createdAt: o.createdAt,
+          confirmedAt: (o as OrderLikeForMultiChart).confirmedAt,
           productId: o.productId,
           product: o.product || "",
         })),
@@ -694,6 +696,17 @@ export function VisitsAnalyticsChart({
             type="button"
             className={`gcome-raw-date-btn ${dateFilter === p.key ? "is-active" : ""}`}
             onClick={() => {
+              if (p.key === "custom") {
+                const fallbackDay = data?.todayDateKey || getAlgiersDateKey();
+                if (!customFrom && !customTo) {
+                  setCustomFrom(fallbackDay);
+                  setCustomTo(fallbackDay);
+                } else if (!customFrom && customTo) {
+                  setCustomFrom(customTo);
+                } else if (customFrom && !customTo) {
+                  setCustomTo(customFrom);
+                }
+              }
               setDateFilter(p.key);
               setHoveredIdx(null);
             }}

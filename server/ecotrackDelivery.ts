@@ -1582,6 +1582,7 @@ export async function recordEcoTrackWebhookStatus(payload: Record<string, unknow
   orderId?: string;
   situation?: string;
   isDelivered?: boolean;
+  occurredAt?: string;
 }> {
   await loadState();
   const dataObj =
@@ -1628,5 +1629,6 @@ export async function recordEcoTrackWebhookStatus(payload: Record<string, unknow
     orderId: matchedEntry?.[0],
     situation: item.situation,
     isDelivered,
+    occurredAt: item.date_creation,
   };
 }

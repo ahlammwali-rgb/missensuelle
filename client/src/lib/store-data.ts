@@ -92,6 +92,7 @@ export type Order = {
   confirmedAt?: string;
   isDelivered?: boolean;
   deliveredAt?: string;
+  returnReceived?: boolean;
   initialQuantity?: number;
   upsellById?: string;
   upsellByName?: string;

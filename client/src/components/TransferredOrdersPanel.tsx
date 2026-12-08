@@ -33,10 +33,12 @@ import {
   inspectOrderCarrierHistory,
   matchesTransferredFilter,
   parseCarrierTimestamp,
+  resolveCarrierDeliveredAtIso,
   type HistoryStageId,
   type OrderHistoryInspection,
   type TransferredFilterKey,
 } from "@shared/carrierHistory";
+import { getAlgiersDateKey, parseOrderAlgiersDateAndHour, shiftDateKey } from "@shared/siteVisits";
 import { formatDZD, type OrderStatus } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
 
@@ -109,6 +111,9 @@ export function TransferredOrdersPanel({
   const [search, setSearch] = useState("");
   const [filterSituation, setFilterSituation] = useState<TransferredFilterKey>("all");
   const [filterCarrier, setFilterCarrier] = useState<"all" | "ecotrack" | "zrexpress" | "ecom" | "other">("all");
+  const [filterDate, setFilterDate] = useState<"all" | "today" | "yesterday" | "7d" | "30d" | "month" | "custom">("all");
+  const [customDateFrom, setCustomDateFrom] = useState<string>(() => getAlgiersDateKey());
+  const [customDateTo, setCustomDateTo] = useState<string>(() => getAlgiersDateKey());
   const [lastSyncAt, setLastSyncAt] = useState<string>(() =>
     new Date().toLocaleTimeString("fr-DZ", { hour: "2-digit", minute: "2-digit" })
   );
@@ -124,6 +129,7 @@ export function TransferredOrdersPanel({
     if (!focusedOrderId) return;
     setFilterSituation("all");
     setFilterCarrier("all");
+    setFilterDate("all");
     setSearch("");
     const safeSelector = `[data-order-id="${CSS.escape(focusedOrderId)}"]`;
     const scrollToTarget = () => {
@@ -402,42 +408,85 @@ export function TransferredOrdersPanel({
     window.location.href = `tel:${clean}`;
   };
 
+  const dateRangeBounds = useMemo(() => {
+    if (filterDate === "all") return null;
+    const today = getAlgiersDateKey();
+    if (filterDate === "today") return { start: today, end: today };
+    if (filterDate === "yesterday") {
+      const y = shiftDateKey(today, -1);
+      return { start: y, end: y };
+    }
+    if (filterDate === "7d") return { start: shiftDateKey(today, -6), end: today };
+    if (filterDate === "30d") return { start: shiftDateKey(today, -29), end: today };
+    if (filterDate === "month") return { start: `${today.slice(0, 7)}-01`, end: today };
+    const a = customDateFrom || customDateTo || today;
+    const b = customDateTo || customDateFrom || today;
+    return a <= b ? { start: a, end: b } : { start: b, end: a };
+  }, [filterDate, customDateFrom, customDateTo]);
+
+  const periodScopedOrders = useMemo(() => {
+    if (!dateRangeBounds) return transferredOrders;
+    return transferredOrders.filter(o => {
+      const sh = resolveOrderShipment(o);
+      const trk = findTrackingData(trackingMap, sh?.tracking);
+      let refDateKey = "";
+      if ((o.isDelivered || (trk && isCarrierTrackingDelivered(trk))) && !o.returnReceived) {
+        const delIso = resolveCarrierDeliveredAtIso(trk, o.deliveredAt);
+        if (delIso) refDateKey = getAlgiersDateKey(new Date(delIso));
+      }
+      if (!refDateKey) {
+        const latest = getLatestCarrierHistoryStep(trk);
+        const stepMs = latest?.date ? parseCarrierTimestamp(latest.date) : null;
+        if (stepMs) refDateKey = getAlgiersDateKey(new Date(stepMs));
+      }
+      if (!refDateKey && sh?.at) {
+        const shMs = parseCarrierTimestamp(sh.at);
+        if (shMs) refDateKey = getAlgiersDateKey(new Date(shMs));
+      }
+      if (!refDateKey) {
+        refDateKey = parseOrderAlgiersDateAndHour(o.deliveredAt || o.createdAt)?.dateKey || "";
+      }
+      if (!refDateKey) return false;
+      return refDateKey >= dateRangeBounds.start && refDateKey <= dateRangeBounds.end;
+    });
+  }, [transferredOrders, dateRangeBounds, ecoShipments, zrShipments, ecomShipments, shipments, trackingMap]);
+
   const carrierCounts = useMemo(() => {
     let ecotrack = 0;
     let zrexpress = 0;
     let ecom = 0;
     let other = 0;
-    for (const o of transferredOrders) {
+    for (const o of periodScopedOrders) {
       const c = getOrderCarrier(o);
       if (c === "ecotrack") ecotrack++;
       else if (c === "zrexpress") zrexpress++;
       else if (c === "ecom") ecom++;
       else other++;
     }
-    return { all: transferredOrders.length, ecotrack, zrexpress, ecom, other };
-  }, [transferredOrders, ecoShipments, zrShipments, ecomShipments]);
+    return { all: periodScopedOrders.length, ecotrack, zrexpress, ecom, other };
+  }, [periodScopedOrders, ecoShipments, zrShipments, ecomShipments]);
 
   // Compute per-order inspection & history metrics once
   const inspectionMap = useMemo(() => {
     const map = new Map<string, OrderHistoryInspection>();
     const nowMs = Date.now();
-    for (const o of transferredOrders) {
+    for (const o of periodScopedOrders) {
       const sh = resolveOrderShipment(o);
       const trk = findTrackingData(trackingMap, sh?.tracking);
       map.set(o.id, inspectOrderCarrierHistory(o, trk, sh?.at, nowMs));
     }
     return map;
-  }, [transferredOrders, ecoShipments, zrShipments, ecomShipments, shipments, trackingMap]);
+  }, [periodScopedOrders, ecoShipments, zrShipments, ecomShipments, shipments, trackingMap]);
 
   // Aggregate step-based & financial analytics from carrier history
   const analytics = useMemo(
-    () => computeTransferredHistoryAnalytics(transferredOrders, inspectionMap),
-    [transferredOrders, inspectionMap]
+    () => computeTransferredHistoryAnalytics(periodScopedOrders, inspectionMap),
+    [periodScopedOrders, inspectionMap]
   );
 
   // Filtered by search, carrier, history stage & diagnostic alerts, sorted by latest activity desc
   const filteredOrders = useMemo(() => {
-    const matching = transferredOrders.filter(o => {
+    const matching = periodScopedOrders.filter(o => {
       if (filterCarrier !== "all" && getOrderCarrier(o) !== filterCarrier) {
         return false;
       }
@@ -472,7 +521,7 @@ export function TransferredOrdersPanel({
     };
 
     return [...matching].sort((a, b) => activityTs(b) - activityTs(a));
-  }, [transferredOrders, shipments, ecoShipments, ecomShipments, trackingMap, inspectionMap, search, filterSituation, filterCarrier]);
+  }, [periodScopedOrders, shipments, ecoShipments, ecomShipments, trackingMap, inspectionMap, search, filterSituation, filterCarrier]);
 
   // Sync selectedIds when transferred orders change (prune removed/repatriated IDs)
   useEffect(() => {
@@ -641,7 +690,7 @@ export function TransferredOrdersPanel({
     setFilterSituation(prev => (prev === next ? "all" : next));
   };
 
-  const hasActiveFilters = filterSituation !== "all" || filterCarrier !== "all" || Boolean(search.trim());
+  const hasActiveFilters = filterSituation !== "all" || filterCarrier !== "all" || filterDate !== "all" || Boolean(search.trim());
   const latestDataUpdatedMs = Math.max(
     trackingQuery.dataUpdatedAt || 0,
     ecotrackTrackingQuery.dataUpdatedAt || 0,
@@ -880,6 +929,7 @@ export function TransferredOrdersPanel({
             onClick={() => {
               setFilterSituation("all");
               setFilterCarrier("all");
+              setFilterDate("all");
               setSearch("");
             }}
           >
@@ -978,6 +1028,53 @@ export function TransferredOrdersPanel({
             <div
               className="trans-carrier-filters"
               role="group"
+              aria-label="Filtrer par date"
+              style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}
+            >
+              {(
+                [
+                  { id: "all", label: "📅 Tout" },
+                  { id: "today", label: "Auj." },
+                  { id: "yesterday", label: "Hier" },
+                  { id: "7d", label: "7j" },
+                  { id: "30d", label: "30j" },
+                  { id: "month", label: "Ce mois" },
+                  { id: "custom", label: "Dates" },
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`trans-carrier-pill-btn${filterDate === opt.id ? " is-active" : ""}`}
+                  onClick={() => setFilterDate(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              {filterDate === "custom" && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <input
+                    type="date"
+                    aria-label="Date début colis transférés"
+                    value={customDateFrom}
+                    onChange={e => setCustomDateFrom(e.target.value)}
+                    style={{ height: 30, borderRadius: 8, padding: "0 6px", fontSize: 12, border: "1px solid var(--line)" }}
+                  />
+                  <span>→</span>
+                  <input
+                    type="date"
+                    aria-label="Date fin colis transférés"
+                    value={customDateTo}
+                    onChange={e => setCustomDateTo(e.target.value)}
+                    style={{ height: 30, borderRadius: 8, padding: "0 6px", fontSize: 12, border: "1px solid var(--line)" }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div
+              className="trans-carrier-filters"
+              role="group"
               aria-label="Filtrer par société de livraison"
               style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}
             >
@@ -1011,6 +1108,7 @@ export function TransferredOrdersPanel({
                 onClick={() => {
                   setFilterSituation("all");
                   setFilterCarrier("all");
+                  setFilterDate("all");
                   setSearch("");
                 }}
               >

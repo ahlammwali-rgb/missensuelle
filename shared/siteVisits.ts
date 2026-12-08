@@ -121,8 +121,37 @@ export function formatShortFrDate(dateKey: string): string {
 }
 
 export function parseOrderAlgiersDateAndHour(createdAt: string): { dateKey: string; hour: number } | null {
-  if (!createdAt || !createdAt.trim()) return null;
-  const parsed = new Date(createdAt);
+  const trimmed = String(createdAt || "").trim();
+  if (!trimmed) return null;
+  // Handle DD/MM/YYYY or DD-MM-YYYY safely (avoid US MM/DD flip)
+  const dmy = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const hour = dmy[4] !== undefined ? Number(dmy[4]) : 12;
+    const min = dmy[5] !== undefined ? Number(dmy[5]) : 0;
+    const sec = dmy[6] !== undefined ? Number(dmy[6]) : 0;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const check = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      if (check.getUTCDate() === day && check.getUTCMonth() === month - 1) {
+        return {
+          dateKey: `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+          hour: Math.max(0, Math.min(23, Number.isFinite(hour) ? hour : 12)),
+        };
+      }
+    }
+    void min;
+    void sec;
+  }
+  // Handle YYYY-MM-DD date-only cleanly in Algiers dateKey without timezone day drift
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return { dateKey: trimmed, hour: 12 };
+  }
+  const normalizedSpace = /^\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}/.test(trimmed)
+    ? trimmed.replace(/\s+/, "T")
+    : trimmed;
+  const parsed = new Date(normalizedSpace);
   if (Number.isNaN(parsed.getTime())) return null;
   return {
     dateKey: getAlgiersDateKey(parsed),
@@ -216,28 +245,35 @@ export function resolveDateRangeKeys(params: {
       hourlyMode: false,
     };
   }
-  if (dateFilter === "custom" && customFrom && customTo) {
-    const currentKeys = enumerateDateKeys(customFrom, customTo);
-    const span = Math.max(1, currentKeys.length);
+  if (dateFilter === "custom") {
+    const cleanFrom = (customFrom || "").trim();
+    const cleanTo = (customTo || "").trim();
+    const effectiveFrom = cleanFrom || cleanTo || todayKey;
+    const effectiveTo = cleanTo || cleanFrom || todayKey;
+    const currentKeys = enumerateDateKeys(effectiveFrom, effectiveTo);
+    const safeKeys = currentKeys.length > 0 ? currentKeys : [todayKey];
+    const span = Math.max(1, safeKeys.length);
     if (span === 1) {
       return {
-        currentKeys,
-        previousKeys: [shiftDateKey(currentKeys[0], -1)],
+        currentKeys: safeKeys,
+        previousKeys: [shiftDateKey(safeKeys[0], -1)],
         hourlyMode: true,
       };
     }
-    const prevEnd = shiftDateKey(currentKeys[0], -1);
+    const prevEnd = shiftDateKey(safeKeys[0], -1);
     const prevStart = shiftDateKey(prevEnd, -(span - 1));
     return {
-      currentKeys,
+      currentKeys: safeKeys,
       previousKeys: enumerateDateKeys(prevStart, prevEnd),
       hourlyMode: false,
     };
   }
 
-  // "all": from earliest available date (or last 14 days if empty) up to todayKey
+  // "all": from earliest available visit or order date (max 365 days window, fallback last 14 days) up to todayKey
   const sorted = [...availableDates].filter(Boolean).sort();
-  const earliest = sorted[0] && sorted[0] <= todayKey ? sorted[0] : shiftDateKey(todayKey, -13);
+  const floorKey = shiftDateKey(todayKey, -365);
+  const rawEarliest = sorted[0] && sorted[0] <= todayKey ? sorted[0] : shiftDateKey(todayKey, -13);
+  const earliest = rawEarliest < floorKey ? floorKey : rawEarliest;
   const currentKeys = enumerateDateKeys(earliest, todayKey);
   const span = Math.max(1, currentKeys.length);
   const prevEnd = shiftDateKey(currentKeys[0], -1);
@@ -292,6 +328,10 @@ export function buildVisitDashboardSummary(params: {
       daysMap.set(day.date, day);
       availableDates.push(day.date);
     }
+  }
+  for (const order of orders) {
+    const p = parseOrderAlgiersDateAndHour(order.createdAt);
+    if (p?.dateKey) availableDates.push(p.dateKey);
   }
 
   const { currentKeys, previousKeys, hourlyMode } = resolveDateRangeKeys({
@@ -524,13 +564,16 @@ export type ChartViewMode = GlobalChartSeriesKey | "global";
 export interface OrderLikeForMultiChart {
   id?: string;
   createdAt: string;
+  confirmedAt?: string | null;
   productId?: string;
   product?: string;
   status?: string;
   carrier?: string | null;
   isDelivered?: boolean;
   deliveredAt?: string | null;
+  returnReceived?: boolean;
   total?: number;
+  history?: Array<{ type?: string; at?: string }>;
 }
 
 export interface MultiMetricChartPoint {
@@ -603,20 +646,10 @@ export function buildMultiMetricChartSummary(params: {
   for (const d of data?.days ?? []) {
     if (d?.date) daysMap.set(d.date, d);
   }
-  const availableDates = Array.from(daysMap.keys());
   const todayKey = getAlgiersDateKey(now ?? new Date());
-  const { currentKeys, previousKeys, hourlyMode } = resolveDateRangeKeys({
-    dateFilter,
-    todayKey,
-    availableDates,
-    customFrom,
-    customTo,
-  });
 
-  const currentSet = new Set(currentKeys);
-  const previousSet = new Set(previousKeys);
-
-  // Pre-aggregate created, transferred & delivered orders by dateKey and hour
+  // Pre-aggregate created, transferred & delivered orders by dateKey and hour FIRST
+  // so dateFilter="all" spans back cleanly to earliest order/delivery date even before visit tracking started.
   const createdByDateHour = new Map<string, { count: number; amount: number }>();
   const transferredByDateHour = new Map<string, { count: number; amount: number }>();
   const deliveredByDateHour = new Map<string, { count: number; amount: number }>();
@@ -665,24 +698,56 @@ export function buildMultiMetricChartSummary(params: {
     recordOrderBucket(createdByDate, createdByDateHour, parsedCreated, amount);
 
     const isCancelled = order.status === "annulee";
+    const isReturned = Boolean(order.returnReceived);
     const isTransferred =
       order.status === "transferee" ||
       (Boolean(order.carrier) && !isCancelled) ||
       Boolean(order.isDelivered);
 
     if (isTransferred) {
-      recordOrderBucket(transferredByDate, transferredByDateHour, parsedCreated, amount);
+      const shippedEvent = Array.isArray(order.history)
+        ? [...order.history].reverse().find(h => h?.type === "shipped" && h.at)
+        : undefined;
+      const parsedShipped = parseOrderAlgiersDateAndHour(
+        shippedEvent?.at || order.confirmedAt || order.createdAt
+      );
+      recordOrderBucket(transferredByDate, transferredByDateHour, parsedShipped ?? parsedCreated, amount);
     }
 
-    if (order.isDelivered) {
+    if (order.isDelivered && !isReturned && !isCancelled) {
+      const deliveredEvent = Array.isArray(order.history)
+        ? [...order.history].reverse().find(h => h?.type === "delivered" && h.at)
+        : undefined;
+      const parsedDelivered = parseOrderAlgiersDateAndHour(
+        order.deliveredAt || deliveredEvent?.at || order.createdAt
+      );
       recordOrderBucket(
         deliveredByDate,
         deliveredByDateHour,
-        parseOrderAlgiersDateAndHour(order.deliveredAt || order.createdAt),
+        parsedDelivered ?? parsedCreated,
         amount,
       );
     }
   }
+
+  const availableDates = Array.from(
+    new Set([
+      ...Array.from(daysMap.keys()),
+      ...Array.from(createdByDate.keys()),
+      ...Array.from(transferredByDate.keys()),
+      ...Array.from(deliveredByDate.keys()),
+    ])
+  );
+  const { currentKeys, previousKeys, hourlyMode } = resolveDateRangeKeys({
+    dateFilter,
+    todayKey,
+    availableDates,
+    customFrom,
+    customTo,
+  });
+
+  const currentSet = new Set(currentKeys);
+  const previousSet = new Set(previousKeys);
 
   const points: MultiMetricChartPoint[] = [];
 

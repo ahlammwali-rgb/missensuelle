@@ -1,4 +1,5 @@
 import { isCarrierTrackingDelivered, type CarrierTrackingSummary } from "../shared/carrierStatus";
+import { resolveCarrierDeliveredAtIso } from "../shared/carrierHistory";
 import type { CheckoutOrder } from "../shared/checkout";
 import {
   listCheckoutOrders,
@@ -90,13 +91,36 @@ export async function reconcileCarrierBatchOrders(params: {
         }
         order.status = "transferee";
       }
+      const authenticDeliveredAt = resolveCarrierDeliveredAtIso(trkData);
       if (!order.isDelivered) {
-        await markOrderDelivered(order.dbId, true, {
-          actorId: "system",
-          actorName,
-        });
+        await markOrderDelivered(
+          order.dbId,
+          true,
+          {
+            actorId: "system",
+            actorName,
+          },
+          authenticDeliveredAt
+        );
         order.isDelivered = true;
+        if (authenticDeliveredAt) order.deliveredAt = authenticDeliveredAt;
         syncedCount++;
+      } else if (
+        authenticDeliveredAt &&
+        (!order.deliveredAt ||
+          Date.parse(order.deliveredAt) - Date.parse(authenticDeliveredAt) > 60_000)
+      ) {
+        // Heal already-synced orders whose deliveredAt was previously stamped at sync time instead of real delivery date
+        await markOrderDelivered(
+          order.dbId,
+          true,
+          {
+            actorId: "system",
+            actorName,
+          },
+          authenticDeliveredAt
+        );
+        order.deliveredAt = authenticDeliveredAt;
       }
     } else if (!deliveredNow && order.isDelivered && wasOrderAutoDelivered(order, carrier)) {
       const explicitSituation = `${trkData.situation || ""} ${trkData.etat_logistique || ""}`.trim();

@@ -1757,6 +1757,7 @@ export async function recordZrWebhookStatus(payload: Record<string, unknown>): P
   externalId?: string;
   statut?: string;
   isDelivered?: boolean;
+  occurredAt?: string;
 }> {
   await loadState();
   const dataObj = (
@@ -1851,5 +1852,6 @@ export async function recordZrWebhookStatus(payload: Record<string, unknown>): P
     externalId: externalId || undefined,
     statut: mapped.statut,
     isDelivered: mapped.delivered && !mapped.returned,
+    occurredAt: updated.date_creation,
   };
 }

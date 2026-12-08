@@ -775,10 +775,23 @@ export async function recordOrderInteraction(
 
 const deliveredVictoryLockIds = new Set<string>();
 
+function sanitizeDeliveredIso(rawIso?: string): string {
+  const raw = String(rawIso || "").trim();
+  if (raw) {
+    const ms = Date.parse(raw);
+    const maxFutureMs = Date.now() + 24 * 60 * 60 * 1000;
+    if (Number.isFinite(ms) && ms > Date.UTC(2020, 0, 1) && ms <= maxFutureMs) {
+      return new Date(ms).toISOString();
+    }
+  }
+  return new Date().toISOString();
+}
+
 export async function markOrderDelivered(
   id: number,
   isDelivered: boolean = true,
-  actor?: { actorId: string; actorName: string }
+  actor?: { actorId: string; actorName: string },
+  deliveredAtIso?: string
 ) {
   await loadStore();
   const found = memoryOrders.find(order => order.dbId === id);
@@ -787,7 +800,7 @@ export async function markOrderDelivered(
   const wasDelivered = Boolean(found.isDelivered);
   found.isDelivered = isDelivered;
   if (isDelivered && !wasDelivered) {
-    found.deliveredAt = new Date().toISOString();
+    found.deliveredAt = sanitizeDeliveredIso(deliveredAtIso);
     const hasDeliveredHistory = hasActiveDeliveredHistory(found);
     const victoryTag = `victory-${found.id}`;
     const alreadyNotified =
@@ -824,6 +837,13 @@ export async function markOrderDelivered(
           type: "victory",
         },
       });
+    }
+  } else if (isDelivered && wasDelivered && deliveredAtIso) {
+    const cleanIso = sanitizeDeliveredIso(deliveredAtIso);
+    const existingMs = found.deliveredAt ? Date.parse(found.deliveredAt) : NaN;
+    const cleanMs = Date.parse(cleanIso);
+    if (!Number.isFinite(existingMs) || existingMs - cleanMs > 60_000) {
+      found.deliveredAt = cleanIso;
     }
   } else if (!isDelivered) {
     found.deliveredAt = undefined;

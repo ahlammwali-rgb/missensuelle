@@ -55,19 +55,25 @@ import { trpc } from "@/lib/trpc";
 type FinanceTab = "overview" | "products" | "lots" | "ads" | "charges";
 type DatePreset = "today" | "yesterday" | "7d" | "30d" | "month" | "all" | "custom";
 
+function shiftYmd(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return dateKey;
+  return new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0)).toISOString().slice(0, 10);
+}
+
 function computePresetRange(preset: DatePreset): { startDate: string; endDate: string } {
   const now = new Date();
   const today = algiersDateKey(now);
   if (preset === "today") return { startDate: today, endDate: today };
   if (preset === "yesterday") {
-    const y = algiersDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+    const y = shiftYmd(today, -1);
     return { startDate: y, endDate: y };
   }
   if (preset === "7d") {
-    return { startDate: algiersDateKey(new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)), endDate: today };
+    return { startDate: shiftYmd(today, -6), endDate: today };
   }
   if (preset === "30d") {
-    return { startDate: algiersDateKey(new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000)), endDate: today };
+    return { startDate: shiftYmd(today, -29), endDate: today };
   }
   if (preset === "month") {
     return { startDate: `${today.slice(0, 7)}-01`, endDate: today };
@@ -75,7 +81,7 @@ function computePresetRange(preset: DatePreset): { startDate: string; endDate: s
   if (preset === "all") {
     return { startDate: "2024-01-01", endDate: today };
   }
-  return { startDate: algiersDateKey(new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000)), endDate: today };
+  return { startDate: shiftYmd(today, -29), endDate: today };
 }
 
 function formatSignedDzd(val: number): string {
@@ -109,10 +115,13 @@ export function FinancePanel({
   const [customStart, setCustomStart] = useState(() => computePresetRange("30d").startDate);
   const [customEnd, setCustomEnd] = useState(() => computePresetRange("30d").endDate);
 
-  const range = useMemo(
-    () => (preset === "custom" ? { startDate: customStart, endDate: customEnd } : computePresetRange(preset)),
-    [preset, customStart, customEnd]
-  );
+  const range = useMemo(() => {
+    if (preset !== "custom") return computePresetRange(preset);
+    const today = algiersDateKey(new Date());
+    const a = customStart || customEnd || today;
+    const b = customEnd || customStart || today;
+    return a <= b ? { startDate: a, endDate: b } : { startDate: b, endDate: a };
+  }, [preset, customStart, customEnd]);
 
   const overviewQuery = trpc.finance.overview.useQuery(
     {
