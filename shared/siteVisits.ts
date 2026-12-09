@@ -572,6 +572,7 @@ export interface OrderLikeForMultiChart {
   isDelivered?: boolean;
   deliveredAt?: string | null;
   returnReceived?: boolean;
+  archived?: boolean;
   total?: number;
   history?: Array<{ type?: string; at?: string }>;
 }
@@ -699,10 +700,12 @@ export function buildMultiMetricChartSummary(params: {
 
     const isCancelled = order.status === "annulee";
     const isReturned = Boolean(order.returnReceived);
+    const isArchived = Boolean(order.archived);
     const isTransferred =
-      order.status === "transferee" ||
-      (Boolean(order.carrier) && !isCancelled) ||
-      Boolean(order.isDelivered);
+      !isArchived &&
+      (order.status === "transferee" ||
+        (Boolean(order.carrier) && !isCancelled) ||
+        Boolean(order.isDelivered));
 
     if (isTransferred) {
       const shippedEvent = Array.isArray(order.history)
@@ -714,7 +717,7 @@ export function buildMultiMetricChartSummary(params: {
       recordOrderBucket(transferredByDate, transferredByDateHour, parsedShipped ?? parsedCreated, amount);
     }
 
-    if (order.isDelivered && !isReturned && !isCancelled) {
+    if (order.isDelivered && !isReturned && !isCancelled && !isArchived) {
       const deliveredEvent = Array.isArray(order.history)
         ? [...order.history].reverse().find(h => h?.type === "delivered" && h.at)
         : undefined;

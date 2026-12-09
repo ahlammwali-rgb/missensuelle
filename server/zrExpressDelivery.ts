@@ -14,6 +14,7 @@ import {
 import {
   isCarrierStatusTextDelivered,
   isCarrierStatusTextReturned,
+  isCarrierTrackingDelivered,
   parseCarrierBoolean,
   type CarrierTrackingSummary,
 } from "../shared/carrierStatus";
@@ -167,7 +168,7 @@ function mergeTrackingSnapshot(existing: EcomTrackingInfo | undefined, incoming:
   if (!existing) return incoming;
   const incomingHist = incoming.historique || [];
   const existingHist = existing.historique || [];
-  const mergedHist = incomingHist.length >= existingHist.length ? incomingHist : existingHist;
+  const mergedHist = incomingHist.length > 0 ? incomingHist : existingHist;
   return {
     ...existing,
     ...incoming,
@@ -1494,7 +1495,9 @@ export function buildZrTrackingItem(
   node: RawZrParcelNode,
   historyNodes?: RawZrHistoryEntry[]
 ): EcomTrackingInfo {
-  const stateName = String(node.state?.name || node.state?.slug || "").trim();
+  const stateName = String(
+    node.state?.name || node.state?.slug || node.state?.description || ""
+  ).trim();
   const situationName = String(node.situation?.name || node.situation?.slug || "").trim();
   const isRetFlag = parseCarrierBoolean(node.isReturn);
   const mapped = mapZrStateLabel(stateName, situationName, isRetFlag);
@@ -1507,25 +1510,37 @@ export function buildZrTrackingItem(
       })
     : [];
 
-  const historique: EcomTrackingHistory[] = sortedRawHistory.map((h, index) => {
+  const preliminaryLabels = sortedRawHistory.map(h => {
     const sitStr = (h.situations || [])
       .map(s => (typeof s === "string" ? s : s?.name || s?.slug || ""))
       .filter(Boolean)
       .join(", ");
-    const ville = [h.location?.hubCity, h.location?.hubDistrict, h.location?.hubName]
-      .filter(Boolean)
-      .join(" — ");
     const stateLabel = [h.newStateName, h.state?.name, h.state?.slug, h.stateName]
       .find(v => typeof v === "string" && v.trim().length > 0 && !ZR_UUID_RE.test(v.trim()));
     const rawNewState =
       typeof h.newState === "string" && h.newState.trim().length > 0 && !ZR_UUID_RE.test(h.newState.trim())
         ? h.newState.trim()
         : "";
+    return sitStr || stateLabel || rawNewState || "";
+  });
+  const hasExplicitDeliveryInHistory = preliminaryLabels.some(lbl =>
+    isCarrierStatusTextDelivered(lbl)
+  );
+
+  const historique: EcomTrackingHistory[] = sortedRawHistory.map((h, index) => {
+    const ville = [h.location?.hubCity, h.location?.hubDistrict, h.location?.hubName]
+      .filter(Boolean)
+      .join(" — ");
+    const explicit = preliminaryLabels[index];
     const resolvedSituation =
-      sitStr ||
-      stateLabel ||
-      rawNewState ||
-      (index === 0 ? (mapped.delivered ? "Livré" : mapped.returned ? "Retour" : mapped.statut) : mapped.statut);
+      explicit ||
+      (!hasExplicitDeliveryInHistory && index === 0
+        ? mapped.delivered
+          ? "Livré"
+          : mapped.returned
+            ? "Retour"
+            : mapped.statut
+        : "Suivi ZR Express");
     return {
       date: String(h.occurredAt || h.createdAt || h.updatedAt || ""),
       ville: ville || "",
@@ -1556,10 +1571,13 @@ export function buildZrTrackingItem(
     node.createdAt ||
     new Date().toISOString();
 
+  // Only expose encaisser / recouvert when ZR state is genuinely delivered (never on "ramassé"/in-transit)
   const collectedFlag =
+    mapped.delivered &&
     !mapped.returned &&
     (mapped.encaisser || parseCarrierBoolean(node.isCollected) || parseCarrierBoolean(node.collected));
-  const paidFlag = !mapped.returned && (mapped.recouvert || parseCarrierBoolean(node.isPaid));
+  const paidFlag =
+    mapped.delivered && !mapped.returned && (mapped.recouvert || parseCarrierBoolean(node.isPaid));
 
   return {
     tracking: String(node.trackingNumber || trk || node.id || "").trim(),
@@ -1575,13 +1593,9 @@ export function buildZrTrackingItem(
 }
 
 function needsZrDeliveredHistory(item?: EcomTrackingInfo): boolean {
-  if (!item) return false;
+  if (!item || !isCarrierTrackingDelivered(item)) return false;
   const hist = Array.isArray(item.historique) ? item.historique : [];
-  if (hist.length === 0) return true;
-  if (isCarrierStatusTextDelivered(item.situation) || item.encaisser || item.recouvert) {
-    return !hist.some(h => h?.date && isCarrierStatusTextDelivered(h.situation));
-  }
-  return false;
+  return !hist.some(h => h?.date && isCarrierStatusTextDelivered(h.situation));
 }
 
 export async function getZrTrackingBatch(
@@ -1690,7 +1704,7 @@ export async function getZrTrackingBatch(
   } catch {}
 
   // Sequential lookup for any requested trackings missed by paginated /parcels/search
-  const missingTargets = Array.from(missingSet).slice(0, forceRefresh ? 80 : 25);
+  const missingTargets = Array.from(missingSet).slice(0, forceRefresh ? 60 : 25);
   for (const trk of missingTargets) {
     if (!forceRefresh && Date.now() < zrBackgroundCooldownUntil) break;
     try {
@@ -1730,7 +1744,7 @@ export async function getZrTrackingBatch(
     const db = out[b] && isCarrierStatusTextDelivered(out[b].situation) ? 1 : 0;
     return db - da;
   });
-  const historyTargets = historyCandidates.slice(0, forceRefresh ? 80 : 20);
+  const historyTargets = historyCandidates.slice(0, forceRefresh ? 60 : 25);
 
   for (const trk of historyTargets) {
     if (!forceRefresh && Date.now() < zrBackgroundCooldownUntil) break;

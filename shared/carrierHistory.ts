@@ -428,27 +428,64 @@ export function getLatestCarrierHistoryStep(
   return history[bestIdx] ?? history[history.length - 1] ?? null;
 }
 
+const EXPLICIT_PHYSICAL_DELIVERY_RE =
+  /(?:^|[\s_/|,&()-])(?:livree?s?|delivered)(?:$|[\s_/|,&()-])/;
+
 /**
- * Extracts an explicit delivered scan timestamp (ISO UTC) strictly from carrier scan history
- * or explicit delivered_at/livred_at fields — never falls back to creation/updated timestamps.
+ * Extracts the authentic physical delivery timestamp (ISO UTC) strictly from carrier scan history
+ * or explicit delivered_at/livred_at fields.
+ * Never lets post-delivery financial settlements (Encaissé, Payé, Recouvert, Versé) days later
+ * overwrite the earlier "Livré" physical delivery scan, while still resetting if re-delivered after transit/return.
  */
 export function resolveAuthoritativeCarrierDeliveredAtIso(
   trk?: CarrierTrackingSummary | null
 ): string | undefined {
   if (!trk) return undefined;
   const history = Array.isArray(trk.historique) ? trk.historique : [];
-  let bestDeliveredTs: number | null = null;
-  for (const step of history) {
+  const parsedSteps: Array<{ ts: number; idx: number; sit: string; log: string }> = [];
+  for (let i = 0; i < history.length; i++) {
+    const step = history[i];
     if (!step?.date) continue;
     const ts = parseCarrierTimestamp(step.date);
     if (ts === null) continue;
-    const sitCat = classifyCarrierTracking({ situation: step.situation, etat_logistique: step.commentaire });
-    if (sitCat === "delivered" && (bestDeliveredTs === null || ts > bestDeliveredTs)) {
-      bestDeliveredTs = ts;
+    parsedSteps.push({
+      ts,
+      idx: i,
+      sit: step.situation || "",
+      log: step.commentaire || "",
+    });
+  }
+  parsedSteps.sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
+
+  let firstPhysicalDeliveredTs: number | null = null;
+  let firstAnyDeliveredTs: number | null = null;
+
+  for (const s of parsedSteps) {
+    const sitCat = classifyCarrierTracking({ situation: s.sit, etat_logistique: s.log });
+    if (sitCat === "delivered") {
+      if (firstAnyDeliveredTs === null) firstAnyDeliveredTs = s.ts;
+      const sitNorm = normCarrierText(`${s.sit} ${s.log}`);
+      if (
+        EXPLICIT_PHYSICAL_DELIVERY_RE.test(sitNorm) &&
+        firstPhysicalDeliveredTs === null
+      ) {
+        firstPhysicalDeliveredTs = s.ts;
+      }
+    } else if (
+      sitCat === "returned" ||
+      sitCat === "no_answer" ||
+      sitCat === "postponed" ||
+      OUT_FOR_DELIVERY_RE.test(normCarrierText(s.sit))
+    ) {
+      // Parcel went back to transit / failure / return -> start a fresh delivery cycle
+      firstPhysicalDeliveredTs = null;
+      firstAnyDeliveredTs = null;
     }
   }
-  if (bestDeliveredTs !== null) {
-    return new Date(bestDeliveredTs).toISOString();
+
+  const chosenTs = firstPhysicalDeliveredTs ?? firstAnyDeliveredTs;
+  if (chosenTs !== null) {
+    return new Date(chosenTs).toISOString();
   }
   const extra = trk as { delivered_at?: string; livred_at?: string };
   for (const raw of [extra.livred_at, extra.delivered_at]) {
@@ -461,7 +498,8 @@ export function resolveAuthoritativeCarrierDeliveredAtIso(
 
 /**
  * Extracts the authentic carrier delivery timestamp (ISO UTC) from tracking history
- * (prefers newest step classified as delivered/encaisser, falling back to latest scan or date_creation).
+ * (prefers earliest physical "Livré" scan of the final delivery cycle, then saved fallbackIso,
+ * before falling back to latest scan or date_creation).
  */
 export function resolveCarrierDeliveredAtIso(
   trk?: CarrierTrackingSummary | null,
@@ -470,6 +508,12 @@ export function resolveCarrierDeliveredAtIso(
   if (trk) {
     const authoritative = resolveAuthoritativeCarrierDeliveredAtIso(trk);
     if (authoritative) return authoritative;
+  }
+  if (fallbackIso) {
+    const fb = parseCarrierTimestamp(fallbackIso);
+    if (fb !== null) return new Date(fb).toISOString();
+  }
+  if (trk) {
     const latestStep = getLatestCarrierHistoryStep(trk);
     const latestMs = latestStep?.date ? parseCarrierTimestamp(latestStep.date) : null;
     if (latestMs !== null) {
@@ -480,10 +524,6 @@ export function resolveCarrierDeliveredAtIso(
     if (createdMs !== null) {
       return new Date(createdMs).toISOString();
     }
-  }
-  if (fallbackIso) {
-    const fb = parseCarrierTimestamp(fallbackIso);
-    if (fb !== null) return new Date(fb).toISOString();
   }
   return undefined;
 }

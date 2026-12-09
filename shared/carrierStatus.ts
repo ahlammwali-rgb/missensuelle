@@ -67,6 +67,9 @@ const POSITIVE_DELIVERED_ONLY_RE = /(?:^|[\s_/|,&()-])(?:livree?s?|delivered|enc
 const RETURNED_OR_CANCELLED_RE =
   /(?:^|[\s_/|,&()-])(?:retour\w*|refus\w*|annul\w*|echec|echoue\w*|non[\s_-]+livr\w*)/;
 
+const EXPLICIT_ACTIVE_OR_FAILED_RE =
+  /(?:^|[\s_/|,&()-])(?:en[\s_-]*cours[\s_-]*(?:de[\s_-]*)?livraison|en[\s_-]*(?:preparation|attente|livraison|transit|tournee)|appel[\s_-]*(?:de[\s_-]*)?confirmation|commande[\s_-]*(?:confirmee?|recue?)|pret[\s_-]*a[\s_-]*expedier|expediee?s?|sortie?[\s_-]*(?:en|pour)[\s_-]*livraison|dispatched?(?:[\s_-]*to[\s_-]*driver)?|out[\s_-]*for[\s_-]*delivery|vers[\s_-]*(?:hub|wilaya)|(?:au|confirme[\s_-]*au|arrive[\s_-]*au)[\s_-]*(?:hub|bureau)|ramass\w*|tentative[\s_-]*(?:de[\s_-]*livraison|echouee)|attempt[\s_-]*delivery|suspendu\w*|ne[\s_]*repond\w*[\s_]*pas|sans[\s_]*reponse|injoignable|report\w*|reprogramm\w*)(?:$|[\s_/|,&()-])/;
+
 const NO_ANSWER_RE = /ne[\s_]*repond\w*[\s_]*pas|sans[\s_]*reponse|injoignable|nrp|client[\s_]+injoignable/;
 const POSTPONED_RE = /(?:^|[\s_/|,&()-])(?:report\w*|reprogramm\w*)(?:$|[\s_/|,&()-])/;
 
@@ -117,7 +120,9 @@ export function isCarrierTrackingDelivered(trk?: CarrierTrackingSummary | null):
     NEGATED_DELIVERED_RE.test(sitNorm) ||
     NEGATED_DELIVERED_RE.test(logNorm) ||
     INTERNAL_HANDOFF_DELIVERED_RE.test(sitNorm) ||
-    INTERNAL_HANDOFF_DELIVERED_RE.test(logNorm)
+    INTERNAL_HANDOFF_DELIVERED_RE.test(logNorm) ||
+    EXPLICIT_ACTIVE_OR_FAILED_RE.test(sitNorm) ||
+    EXPLICIT_ACTIVE_OR_FAILED_RE.test(logNorm)
   ) {
     return false;
   }

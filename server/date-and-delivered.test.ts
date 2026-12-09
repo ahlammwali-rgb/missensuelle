@@ -388,4 +388,103 @@ describe("Date filter & delivered parcels accuracy", () => {
     const healed = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
     expect(parseOrderAlgiersDateAndHour(healed.deliveredAt || "")?.dateKey).toBe("2026-12-09");
   });
+
+  it("keeps physical Livré date instead of later Encaissé/Recouvert payout dates, ignores ZR isCollected/isPaid on non-delivered parcels, and excludes archived orders from chart delivered total", async () => {
+    // 1) Parcel delivered Dec 6, encaissé Dec 8, recouvert Dec 9 + UUID transition Dec 9 -> must resolve to Dec 6!
+    const settledParcel = buildZrTrackingItem(
+      "ZR-SETTLED-OLD",
+      {
+        id: "pid-settled",
+        trackingNumber: "ZR-SETTLED-OLD",
+        state: { name: "recouvert", description: "Recouvert" },
+        isCollected: true,
+        isPaid: true,
+        updatedAt: "2026-12-09T18:00:00.000Z",
+      },
+      [
+        { id: "h-4", createdAt: "2026-12-09T18:00:00.000Z", newState: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa" },
+        { id: "h-3", createdAt: "2026-12-09T15:00:00.000Z", newState: "recouvert" },
+        { id: "h-2", createdAt: "2026-12-08T11:00:00.000Z", newState: "encaisse" },
+        { id: "h-1", createdAt: "2026-12-06T14:20:00.000Z", newState: "livre" },
+        { id: "h-0", createdAt: "2026-12-05T09:00:00.000Z", newState: "en_livraison" },
+      ]
+    );
+    expect(isCarrierTrackingDelivered(settledParcel)).toBe(true);
+    expect(resolveAuthoritativeCarrierDeliveredAtIso(settledParcel)).toBe("2026-12-06T14:20:00.000Z");
+
+    // 2) Heal an order wrongly pushed into Dec 9 by payout timestamp back to Dec 6
+    const created = await submitCheckoutOrder({
+      token: "dd0e8400-e29b-41d4-a716-446655440099",
+      payload: {
+        source: "abaya",
+        customer: "Payout Date Correction",
+        phone: "0553998877",
+        wilaya: "Alger",
+        commune: "Hydra",
+        address: "Rue 4",
+        note: "",
+        delivery: "home",
+        items: [{ productId: "p-007", quantity: 1, color: "Noir", size: "M" }],
+      },
+    });
+    await markOrderDelivered(
+      created.orderId,
+      true,
+      { actorId: "system", actorName: "ZR Express (Auto)" },
+      "2026-12-09T18:00:00.000Z"
+    );
+    const wronglyToday = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+    const healBack = await reconcileCarrierBatchOrders({
+      carrier: "zrexpress",
+      orders: [wronglyToday],
+      shipments: { [wronglyToday.id]: { tracking: "ZR-SETTLED-OLD" } },
+      trackingMap: { "ZR-SETTLED-OLD": settledParcel },
+    });
+    expect(healBack.healedCount).toBe(1);
+    const fixedOrder = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+    expect(fixedOrder.deliveredAt).toBe("2026-12-06T14:20:00.000Z");
+
+    // 3) ZR in-transit / en_livraison / ramassé with isCollected/collected/isPaid MUST NOT be marked delivered
+    const transitCollected = buildZrTrackingItem("ZR-TRANSIT-COLL", {
+      id: "pid-tc",
+      trackingNumber: "ZR-TRANSIT-COLL",
+      state: { name: "en_livraison", description: "En livraison" },
+      collected: true,
+      isCollected: true,
+      isPaid: true,
+      updatedAt: "2026-12-09T17:00:00.000Z",
+    });
+    expect(isCarrierTrackingDelivered(transitCollected)).toBe(false);
+    expect(transitCollected.encaisser).toBe(false);
+    expect(isCarrierTrackingDelivered({ situation: "En cours de livraison", encaisser: true })).toBe(false);
+
+    // 4) Empty-history tracking falls back to saved order.deliveredAt BEFORE node.updatedAt (date_creation)
+    const emptyHistUpdatedToday = {
+      tracking: "ZR-NO-HIST",
+      situation: "Livré",
+      date_creation: "2026-12-09T17:00:00.000Z",
+      historique: [],
+    };
+    expect(resolveCarrierDeliveredAtIso(emptyHistUpdatedToday, "2026-12-05T12:00:00.000Z")).toBe(
+      "2026-12-05T12:00:00.000Z"
+    );
+
+    // 5) Archived order marked delivered today must NOT inflate active chart metrics
+    const now = new Date("2026-12-09T18:00:00.000Z");
+    const chartSummary = buildMultiMetricChartSummary({
+      data: {
+        todayDateKey: "2026-12-09",
+        serverNowIso: now.toISOString(),
+        productNames: {},
+        days: [{ date: "2026-12-09", totalViews: 10, uniqueVisitors: 8, hourly: new Array(24).fill(0), byProduct: {} }],
+      },
+      orders: [
+        { id: "REAL-1", createdAt: "2026-12-09T10:00:00.000Z", status: "transferee", isDelivered: true, deliveredAt: "2026-12-09T14:00:00.000Z", total: 5000 },
+        { id: "ARCH-1", createdAt: "2026-12-09T09:00:00.000Z", status: "transferee", isDelivered: true, deliveredAt: "2026-12-09T12:00:00.000Z", archived: true, total: 5000 },
+      ],
+      dateFilter: "today",
+      now,
+    });
+    expect(chartSummary.totals.delivered).toBe(1);
+  });
 });
