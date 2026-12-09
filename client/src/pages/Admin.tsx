@@ -1,11 +1,12 @@
 import { FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Store, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
+import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Store, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
 import { Link } from "wouter";
 import { AdminAuthGate } from "@/components/AdminAuthGate";
 import { gcomeHref } from "@/lib/gcome-routing";
 import { trpc } from "@/lib/trpc";
 import type { CheckoutOrder } from "@shared/checkout";
-import { classifyCarrierTracking, type CarrierTrackingSummary } from "@shared/carrierStatus";
+import { classifyCarrierTracking, isCarrierTrackingDelivered, type CarrierTrackingSummary } from "@shared/carrierStatus";
+import { resolveAuthoritativeCarrierDeliveredAtIso } from "@shared/carrierHistory";
 import { abayaCommunesByWilaya, abayaWilayas } from "@/lib/abaya-communes";
 import { isFreeShippingProduct, type ShippingRate, WILAYA_FRENCH_NAMES, wilayaIdFromName } from "@shared/shipping";
 import { categories, getCatalogProducts, getProductVariantOptions, saveCatalogProducts, formatDZD, wilayas, type LandingTemplateId, type Order, type OrderStatus, type Product, type ProductVariantImage } from "@/lib/store-data";
@@ -63,19 +64,23 @@ const actionLabels: { status: OrderStatus; label: string }[] = [{ status: "confi
 type AdminSection = "dashboard" | "abandoned" | "catalogue" | "stores" | "settings" | "ecom" | "sheet" | "transferred" | "returns" | "staff" | "finance" | "billing" | "archives";
 
 function prioritizeTrackings(
-  shipmentMap: Record<string, { tracking?: string } | undefined>,
+  shipmentMap: Record<string, { tracking?: string; at?: string } | undefined>,
   orderById: Map<string, CheckoutOrder>,
-  limit: number = 500
+  limit: number = 1500
 ): string[] {
-  const active: string[] = [];
-  const delivered: string[] = [];
+  const active: Array<{ trk: string; ts: number }> = [];
+  const delivered: Array<{ trk: string; ts: number }> = [];
   for (const [orderId, sh] of Object.entries(shipmentMap)) {
     const trk = sh?.tracking?.trim();
     if (!trk) continue;
-    if (orderById.get(orderId)?.isDelivered) delivered.push(trk);
-    else active.push(trk);
+    const ord = orderById.get(orderId);
+    const ts = Date.parse(ord?.createdAt || sh?.at || "") || 0;
+    if (ord?.isDelivered) delivered.push({ trk, ts });
+    else active.push({ trk, ts });
   }
-  return [...active, ...delivered].slice(0, limit);
+  active.sort((a, b) => b.ts - a.ts);
+  delivered.sort((a, b) => b.ts - a.ts);
+  return [...active.map(x => x.trk), ...delivered.map(x => x.trk)].slice(0, limit);
 }
 
 type DashboardOrder = Order;
@@ -291,26 +296,56 @@ function AdminPageContent() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [profileDeliveriesScope, setProfileDeliveriesScope] = useState<"auto" | "cycle" | "all" | "store">("auto");
   const [searchPopupQuery, setSearchPopupQuery] = useState("");
+  const logoutMutation = trpc.auth.logout.useMutation();
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logoutMutation.mutateAsync();
+    } catch {}
+    try {
+      localStorage.removeItem("ms_admin_has_session");
+    } catch {}
+    setIsProfileModalOpen(false);
+    setIsMoreMenuOpen(false);
+    await utils.auth.me.invalidate();
+    await utils.auth.me.refetch();
+    setIsLoggingOut(false);
+  };
   const staffDataQuery = trpc.admin.staffData.useQuery(undefined, { enabled: true, retry: false, refetchInterval: 25000, refetchOnWindowFocus: false });
   const syncProfileDeliveries = trpc.admin.syncDeliveredFromCarriers.useMutation({
     onSuccess: res => {
-      if (res.syncedCount > 0 || (res as { revertedCount?: number }).revertedCount) {
+      const healedCount = (res as { healedCount?: number }).healedCount || 0;
+      const revertedCount = (res as { revertedCount?: number }).revertedCount || 0;
+      if (res.syncedCount > 0 || revertedCount > 0 || healedCount > 0) {
         void utils.admin.orders.invalidate();
         void utils.admin.staffData.invalidate();
+        void utils.zrexpress.trackBatch.invalidate();
+        void utils.ecotrack.trackBatch.invalidate();
+        void utils.ecom.trackBatch.invalidate();
       }
     },
   });
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      syncProfileDeliveries.mutate();
+      syncProfileDeliveries.mutate({ forceRefresh: true });
     }, 3000);
-    return () => window.clearTimeout(timer);
+    const interval = window.setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        syncProfileDeliveries.mutate({ forceRefresh: false });
+      }
+    }, 240_000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
   }, []);
   useEffect(() => {
     if (isProfileModalOpen) {
-      syncProfileDeliveries.mutate();
+      syncProfileDeliveries.mutate({ forceRefresh: true });
     }
   }, [isProfileModalOpen]);
   const ordersQuery = trpc.admin.orders.useQuery(undefined, { refetchInterval: 15000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false });
@@ -790,6 +825,36 @@ function AdminPageContent() {
       }) as Record<string, CarrierTrackingSummary>,
     [trackingBatchQuery.data, ecotrackBatchQuery.data, zrexpressBatchQuery.data]
   );
+  const syncedAdminOrderKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (Object.keys(trackingMap).length === 0 || serverOrders.length === 0) return;
+    let shouldInvalidateOrders = false;
+    for (const order of serverOrders) {
+      const sh = shipments[order.id];
+      const trkKey = sh?.tracking?.trim();
+      const trk = trkKey ? trackingMap[trkKey] : undefined;
+      if (!trk) continue;
+      const deliveredNow = isCarrierTrackingDelivered(trk);
+      const strictIso = deliveredNow ? resolveAuthoritativeCarrierDeliveredAtIso(trk) : undefined;
+      const dedupeKey = `${order.id}:${deliveredNow}:${strictIso || ""}`;
+      if (syncedAdminOrderKeysRef.current.has(dedupeKey)) continue;
+      const dateMismatch =
+        deliveredNow &&
+        Boolean(order.isDelivered) &&
+        !order.returnReceived &&
+        Boolean(strictIso) &&
+        (!order.deliveredAt ||
+          Math.abs(Date.parse(order.deliveredAt) - Date.parse(strictIso!)) > 60_000);
+      if ((deliveredNow && !order.isDelivered) || (!deliveredNow && Boolean(order.isDelivered)) || dateMismatch) {
+        syncedAdminOrderKeysRef.current.add(dedupeKey);
+        shouldInvalidateOrders = true;
+      }
+    }
+    if (shouldInvalidateOrders) {
+      void utils.admin.orders.invalidate();
+      void utils.admin.staffData.invalidate();
+    }
+  }, [trackingMap, shipments, serverOrders, utils]);
   const knownSituationsRef = useRef<Map<string, string>>(new Map());
   const initialSituationsLoadedRef = useRef(false);
 
@@ -2157,17 +2222,22 @@ function AdminPageContent() {
               type="button"
               disabled={syncProfileDeliveries.isPending}
               onClick={() =>
-                syncProfileDeliveries.mutate(undefined, {
-                  onSuccess: res => {
-                    void utils.admin.orders.invalidate();
-                    void utils.admin.staffData.invalidate();
-                    notify(
-                      res.syncedCount > 0
-                        ? `${res.syncedCount} commande(s) livrée(s) synchronisée(s) 🎉`
-                        : "Livraisons déjà à jour ✓"
-                    );
-                  },
-                })
+                syncProfileDeliveries.mutate(
+                  { forceRefresh: true },
+                  {
+                    onSuccess: res => {
+                      void utils.admin.orders.invalidate();
+                      void utils.admin.staffData.invalidate();
+                      const rev = (res as { revertedCount?: number }).revertedCount || 0;
+                      const healed = (res as { healedCount?: number }).healedCount || 0;
+                      notify(
+                        res.syncedCount > 0 || rev > 0 || healed > 0
+                          ? `Sync OK : ${res.syncedCount} livrée(s), ${healed} date(s) ajustée(s), ${rev} corrigée(s) 🎉`
+                          : "Livraisons déjà à jour ✓"
+                      );
+                    },
+                  }
+                )
               }
               style={{
                 display: "inline-flex",
@@ -2290,6 +2360,33 @@ function AdminPageContent() {
               ))}
             </div>
           )}
+        </div>
+
+        {/* Déconnexion de la session (Admin / Confirmateur) */}
+        <div style={{ marginTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <button
+            type="button"
+            disabled={isLoggingOut}
+            onClick={() => { void handleLogout(); }}
+            style={{
+              flex: 1,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              padding: "10px 14px",
+              borderRadius: 14,
+              border: "1px solid rgba(244,63,94,0.35)",
+              background: "rgba(244,63,94,0.10)",
+              color: "#e11d48",
+              fontSize: 13,
+              fontWeight: 800,
+              cursor: isLoggingOut ? "not-allowed" : "pointer",
+            }}
+          >
+            <LogOut size={16} />
+            <span>{isLoggingOut ? "Déconnexion en cours…" : "Se déconnecter"}</span>
+          </button>
         </div>
       </div>
     </div>

@@ -842,7 +842,11 @@ export async function markOrderDelivered(
     const cleanIso = sanitizeDeliveredIso(deliveredAtIso);
     const existingMs = found.deliveredAt ? Date.parse(found.deliveredAt) : NaN;
     const cleanMs = Date.parse(cleanIso);
-    if (!Number.isFinite(existingMs) || existingMs - cleanMs > 60_000) {
+    const isSystemCorrection = actor?.actorId === "system" || actor?.actorId === "webhook";
+    if (
+      !Number.isFinite(existingMs) ||
+      (isSystemCorrection ? Math.abs(existingMs - cleanMs) > 60_000 : existingMs - cleanMs > 60_000)
+    ) {
       found.deliveredAt = cleanIso;
     }
   } else if (!isDelivered) {

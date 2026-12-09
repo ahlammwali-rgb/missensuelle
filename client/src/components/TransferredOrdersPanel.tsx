@@ -33,6 +33,7 @@ import {
   inspectOrderCarrierHistory,
   matchesTransferredFilter,
   parseCarrierTimestamp,
+  resolveAuthoritativeCarrierDeliveredAtIso,
   resolveCarrierDeliveredAtIso,
   type HistoryStageId,
   type OrderHistoryInspection,
@@ -159,7 +160,12 @@ export function TransferredOrdersPanel({
 
   const syncDeliveriesMutation = trpc.admin.syncDeliveredFromCarriers.useMutation({
     onSuccess: res => {
-      if (onRefreshOrders && (res.syncedCount > 0 || (res as { revertedCount?: number }).revertedCount)) {
+      if (
+        onRefreshOrders &&
+        (res.syncedCount > 0 ||
+          (res as { revertedCount?: number }).revertedCount ||
+          (res as { healedCount?: number }).healedCount)
+      ) {
         onRefreshOrders();
       }
     },
@@ -196,23 +202,31 @@ export function TransferredOrdersPanel({
     );
   }, [orders, shipments]);
 
-  // Extract tracking numbers split per carrier (trimmed)
+  // Extract tracking numbers split per carrier (newest orders first so recent deliveries never get truncated)
   const { ecomTrackings, ecoTrackings, zrTrackings } = useMemo(() => {
     const ecomList: string[] = [];
     const ecoList: string[] = [];
     const zrList: string[] = [];
-    for (const o of transferredOrders) {
+    const sorted = [...transferredOrders].sort((a, b) => {
+      const tb = Date.parse(b.createdAt) || 0;
+      const ta = Date.parse(a.createdAt) || 0;
+      return tb - ta;
+    });
+    for (const o of sorted) {
       const ecoSh = ecoShipments[o.id];
       const zrSh = zrShipments[o.id];
       const ecomSh = ecomShipments[o.id];
-      if (ecoSh?.tracking?.trim()) ecoList.push(ecoSh.tracking.trim());
+      if (o.carrier === "zrexpress" && zrSh?.tracking?.trim()) zrList.push(zrSh.tracking.trim());
+      else if (o.carrier === "ecotrack" && ecoSh?.tracking?.trim()) ecoList.push(ecoSh.tracking.trim());
+      else if (o.carrier === "ecom" && ecomSh?.tracking?.trim()) ecomList.push(ecomSh.tracking.trim());
+      else if (ecoSh?.tracking?.trim()) ecoList.push(ecoSh.tracking.trim());
       else if (zrSh?.tracking?.trim()) zrList.push(zrSh.tracking.trim());
       else if (ecomSh?.tracking?.trim()) ecomList.push(ecomSh.tracking.trim());
     }
     return {
-      ecomTrackings: Array.from(new Set(ecomList)),
-      ecoTrackings: Array.from(new Set(ecoList)),
-      zrTrackings: Array.from(new Set(zrList)),
+      ecomTrackings: Array.from(new Set(ecomList)).slice(0, 1500),
+      ecoTrackings: Array.from(new Set(ecoList)).slice(0, 1500),
+      zrTrackings: Array.from(new Set(zrList)).slice(0, 1500),
     };
   }, [transferredOrders, ecomShipments, ecoShipments, zrShipments]);
 
@@ -342,9 +356,17 @@ export function TransferredOrdersPanel({
       const trk = findTrackingData(trackingMap, sh?.tracking);
       if (!trk) continue;
       const deliveredNow = isCarrierTrackingDelivered(trk);
-      const syncKey = `${o.id}:${deliveredNow}`;
+      const strictIso = deliveredNow ? resolveAuthoritativeCarrierDeliveredAtIso(trk) : undefined;
+      const syncKey = `${o.id}:${deliveredNow}:${strictIso ?? ""}`;
       if (syncedDeliveredIdsRef.current.has(syncKey)) continue;
-      if ((deliveredNow && !o.isDelivered) || (!deliveredNow && Boolean(o.isDelivered))) {
+      const deliveredDateDiffers =
+        deliveredNow &&
+        Boolean(o.isDelivered) &&
+        !o.returnReceived &&
+        Boolean(strictIso) &&
+        (!o.deliveredAt ||
+          Math.abs(Date.parse(o.deliveredAt) - Date.parse(strictIso!)) > 60_000);
+      if ((deliveredNow && !o.isDelivered) || (!deliveredNow && Boolean(o.isDelivered)) || deliveredDateDiffers) {
         syncedDeliveredIdsRef.current.add(syncKey);
         needsRefresh = true;
       }
@@ -352,7 +374,7 @@ export function TransferredOrdersPanel({
     if (needsRefresh) {
       onRefreshOrders();
     }
-  }, [transferredOrders, ecoShipments, ecomShipments, shipments, trackingMap, onRefreshOrders]);
+  }, [transferredOrders, ecoShipments, zrShipments, ecomShipments, shipments, trackingMap, onRefreshOrders]);
 
   const copyText = async (text: string, label: string, id: string) => {
     try {

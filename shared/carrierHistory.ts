@@ -429,6 +429,37 @@ export function getLatestCarrierHistoryStep(
 }
 
 /**
+ * Extracts an explicit delivered scan timestamp (ISO UTC) strictly from carrier scan history
+ * or explicit delivered_at/livred_at fields — never falls back to creation/updated timestamps.
+ */
+export function resolveAuthoritativeCarrierDeliveredAtIso(
+  trk?: CarrierTrackingSummary | null
+): string | undefined {
+  if (!trk) return undefined;
+  const history = Array.isArray(trk.historique) ? trk.historique : [];
+  let bestDeliveredTs: number | null = null;
+  for (const step of history) {
+    if (!step?.date) continue;
+    const ts = parseCarrierTimestamp(step.date);
+    if (ts === null) continue;
+    const sitCat = classifyCarrierTracking({ situation: step.situation, etat_logistique: step.commentaire });
+    if (sitCat === "delivered" && (bestDeliveredTs === null || ts > bestDeliveredTs)) {
+      bestDeliveredTs = ts;
+    }
+  }
+  if (bestDeliveredTs !== null) {
+    return new Date(bestDeliveredTs).toISOString();
+  }
+  const extra = trk as { delivered_at?: string; livred_at?: string };
+  for (const raw of [extra.livred_at, extra.delivered_at]) {
+    if (!raw) continue;
+    const ts = parseCarrierTimestamp(raw);
+    if (ts !== null) return new Date(ts).toISOString();
+  }
+  return undefined;
+}
+
+/**
  * Extracts the authentic carrier delivery timestamp (ISO UTC) from tracking history
  * (prefers newest step classified as delivered/encaisser, falling back to latest scan or date_creation).
  */
@@ -437,20 +468,8 @@ export function resolveCarrierDeliveredAtIso(
   fallbackIso?: string | null
 ): string | undefined {
   if (trk) {
-    const history = Array.isArray(trk.historique) ? trk.historique : [];
-    let bestDeliveredTs: number | null = null;
-    for (const step of history) {
-      if (!step?.date) continue;
-      const ts = parseCarrierTimestamp(step.date);
-      if (ts === null) continue;
-      const sitCat = classifyCarrierTracking({ situation: step.situation, etat_logistique: step.commentaire });
-      if (sitCat === "delivered" && (bestDeliveredTs === null || ts > bestDeliveredTs)) {
-        bestDeliveredTs = ts;
-      }
-    }
-    if (bestDeliveredTs !== null) {
-      return new Date(bestDeliveredTs).toISOString();
-    }
+    const authoritative = resolveAuthoritativeCarrierDeliveredAtIso(trk);
+    if (authoritative) return authoritative;
     const latestStep = getLatestCarrierHistoryStep(trk);
     const latestMs = latestStep?.date ? parseCarrierTimestamp(latestStep.date) : null;
     if (latestMs !== null) {

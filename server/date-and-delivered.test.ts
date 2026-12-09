@@ -1,11 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CheckoutOrder } from "../shared/checkout";
 import { buildMultiMetricChartSummary, parseOrderAlgiersDateAndHour, type VisitAnalyticsData } from "../shared/siteVisits";
-import { computeTransferredHistoryAnalytics, inspectOrderCarrierHistory, resolveCarrierDeliveredAtIso } from "../shared/carrierHistory";
+import { isCarrierTrackingDelivered } from "../shared/carrierStatus";
+import {
+  computeTransferredHistoryAnalytics,
+  inspectOrderCarrierHistory,
+  resolveAuthoritativeCarrierDeliveredAtIso,
+  resolveCarrierDeliveredAtIso,
+} from "../shared/carrierHistory";
 import { computeFinanceDashboard, createDefaultPersistedFinanceState } from "../shared/finance";
 import { orderMatchesPeriod, parseOrderDate } from "../client/src/lib/admin-orders";
 import { reconcileCarrierBatchOrders } from "./carrierSync";
 import { submitCheckoutOrder, markOrderDelivered, listCheckoutOrders } from "./checkout";
+import { buildEcoTrackingItem } from "./ecotrackDelivery";
+import {
+  __resetZrExpressTestState,
+  buildZrTrackingItem,
+  getZrTrackingBatch,
+  saveZrCredentials,
+} from "./zrExpressDelivery";
 
 function sampleOrder(overrides: Partial<CheckoutOrder> = {}): CheckoutOrder {
   return {
@@ -210,5 +223,169 @@ describe("Date filter & delivered parcels accuracy", () => {
     const healed = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
     expect(healed.isDelivered).toBe(true);
     expect(healed.deliveredAt).toBe("2026-12-03T16:15:00.000Z");
+  });
+
+  it("never marks ZR 'En cours de livraison' as delivered, reverts false ZR auto-deliveries, and fetches state-history beyond 30 parcels", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      __resetZrExpressTestState();
+
+      // 1) In-delivery ZR Express states must NEVER evaluate as delivered
+      const outForDelivery = buildZrTrackingItem("ZR-TRANSIT-1", {
+        id: "pid-tr-1",
+        trackingNumber: "ZR-TRANSIT-1",
+        state: { name: "En cours de livraison", slug: "en_cours_de_livraison" },
+        situation: { name: "Sorti en livraison", slug: "out_for_delivery" },
+        isReturn: false,
+        updatedAt: "2026-12-08T16:00:00.000Z",
+      });
+      expect(isCarrierTrackingDelivered(outForDelivery)).toBe(false);
+      expect(outForDelivery.situation).toBe("En livraison");
+
+      // 2) Delivered parcel whose state-history uses UUID newState resolves real delivery date from createdAt
+      const deliveredUuidHist = buildZrTrackingItem(
+        "ZR-DELIV-UUID",
+        {
+          id: "pid-del-1",
+          trackingNumber: "ZR-DELIV-UUID",
+          state: { name: "Livré", slug: "livree" },
+          updatedAt: "2026-12-08T20:00:00.000Z",
+        },
+        [
+          {
+            id: "hist-2",
+            createdAt: "2026-12-09T11:15:00.000Z",
+            newState: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+            situations: [],
+          },
+          {
+            id: "hist-1",
+            createdAt: "2026-12-07T09:00:00.000Z",
+            newState: "en_preparation",
+          },
+        ]
+      );
+      expect(isCarrierTrackingDelivered(deliveredUuidHist)).toBe(true);
+      expect(resolveAuthoritativeCarrierDeliveredAtIso(deliveredUuidHist)).toBe("2026-12-09T11:15:00.000Z");
+
+      // 3) Batch with 35 parcels: delivered parcel at #35 must STILL get state-history beyond slice(0, 30)
+      const parcelItems = Array.from({ length: 35 }, (_, idx) => {
+        const n = idx + 1;
+        const isDeliv = n === 35;
+        return {
+          id: `pid-${n}`,
+          trackingNumber: `ZR-BATCH-${n}`,
+          state: isDeliv ? { name: "Livré", slug: "livree" } : { name: "En cours de livraison", slug: "en_cours_de_livraison" },
+          updatedAt: "2026-12-08T18:00:00.000Z",
+        };
+      });
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/api/v1/territories/search")) {
+          return new Response(JSON.stringify({ items: [{ id: "wil-16", code: "16", name: "Alger", level: "wilaya" }] }), { status: 200 });
+        }
+        if (url.endsWith("/api/v1/parcels/search")) {
+          return new Response(JSON.stringify({ hasNext: false, items: parcelItems }), { status: 200 });
+        }
+        if (url.endsWith("/api/v1/parcels/pid-35/state-history")) {
+          return new Response(
+            JSON.stringify([
+              { id: "h-del", createdAt: "2026-12-05T13:45:00.000Z", newStateName: "Livré" },
+            ]),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith("/state-history")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as typeof fetch;
+
+      await saveZrCredentials("tenant-batch", "key-batch");
+      const batch = await getZrTrackingBatch(
+        parcelItems.map(p => p.trackingNumber),
+        true
+      );
+      expect(isCarrierTrackingDelivered(batch["ZR-BATCH-1"])).toBe(false);
+      expect(isCarrierTrackingDelivered(batch["ZR-BATCH-35"])).toBe(true);
+      expect(resolveAuthoritativeCarrierDeliveredAtIso(batch["ZR-BATCH-35"])).toBe("2026-12-05T13:45:00.000Z");
+
+      // 4) Auto-delivered false positive from old ZR 'En livraison' bug must revert automatically
+      const created = await submitCheckoutOrder({
+        token: "bb0e8400-e29b-41d4-a716-446655440099",
+        payload: {
+          source: "abaya",
+          customer: "False Positive ZR",
+          phone: "0551998877",
+          wilaya: "Alger",
+          commune: "Hydra",
+          address: "Rue 2",
+          note: "",
+          delivery: "home",
+          items: [{ productId: "p-007", quantity: 1, color: "Noir", size: "M" }],
+        },
+      });
+      await markOrderDelivered(created.orderId, true, { actorId: "system", actorName: "ZR Express (Auto)" }, "2026-12-08T12:00:00.000Z");
+      const buggyOrder = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+      const recon = await reconcileCarrierBatchOrders({
+        carrier: "zrexpress",
+        orders: [buggyOrder],
+        shipments: { [buggyOrder.id]: { tracking: "ZR-BATCH-1" } },
+        trackingMap: batch,
+      });
+      expect(recon.revertedCount).toBe(1);
+      const revertedOrder = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+      expect(revertedOrder.isDelivered).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+      __resetZrExpressTestState();
+    }
+  });
+
+  it("extracts EcoTrack livred_at when activity is empty and heals deliveredAt forward from created_at yesterday to livred_at today", async () => {
+    const ecoItem = buildEcoTrackingItem("EC-TODAY-7", {
+      tracking: "EC-TODAY-7",
+      status: "livred",
+      created_at: "2026-12-08 10:00:00",
+      livred_at: "2026-12-09 15:20:00",
+      activity: [],
+    });
+    expect(isCarrierTrackingDelivered(ecoItem)).toBe(true);
+    const strictIso = resolveAuthoritativeCarrierDeliveredAtIso(ecoItem);
+    expect(strictIso).toBeDefined();
+    expect(parseOrderAlgiersDateAndHour(strictIso!)?.dateKey).toBe("2026-12-09");
+
+    const created = await submitCheckoutOrder({
+      token: "cc0e8400-e29b-41d4-a716-446655440099",
+      payload: {
+        source: "abaya",
+        customer: "DHD Today Delivery",
+        phone: "0552998877",
+        wilaya: "Alger",
+        commune: "Hydra",
+        address: "Rue 3",
+        note: "",
+        delivery: "home",
+        items: [{ productId: "p-007", quantity: 1, color: "Noir", size: "M" }],
+      },
+    });
+    // Simulate stale yesterday date copied from created_at before livred_at extraction existed
+    await markOrderDelivered(
+      created.orderId,
+      true,
+      { actorId: "system", actorName: "DHD / EcoTrack (Auto)" },
+      "2026-12-08T10:00:00.000Z"
+    );
+    const loaded = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+    const recon = await reconcileCarrierBatchOrders({
+      carrier: "ecotrack",
+      orders: [loaded],
+      shipments: { [loaded.id]: { tracking: "EC-TODAY-7" } },
+      trackingMap: { "EC-TODAY-7": ecoItem },
+    });
+    expect(recon.healedCount).toBe(1);
+    const healed = (await listCheckoutOrders()).find(o => o.dbId === created.orderId)!;
+    expect(parseOrderAlgiersDateAndHour(healed.deliveredAt || "")?.dateKey).toBe("2026-12-09");
   });
 });

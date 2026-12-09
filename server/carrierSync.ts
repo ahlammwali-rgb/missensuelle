@@ -1,5 +1,8 @@
 import { isCarrierTrackingDelivered, type CarrierTrackingSummary } from "../shared/carrierStatus";
-import { resolveCarrierDeliveredAtIso } from "../shared/carrierHistory";
+import {
+  resolveAuthoritativeCarrierDeliveredAtIso,
+  resolveCarrierDeliveredAtIso,
+} from "../shared/carrierHistory";
 import type { CheckoutOrder } from "../shared/checkout";
 import {
   listCheckoutOrders,
@@ -51,7 +54,7 @@ export async function reconcileCarrierBatchOrders(params: {
   shipments: Record<string, ShipmentEntry>;
   trackingMap: Record<string, CarrierTrackingSummary>;
   db?: Awaited<ReturnType<typeof getDb>> | null;
-}): Promise<{ syncedCount: number; revertedCount: number }> {
+}): Promise<{ syncedCount: number; revertedCount: number; healedCount: number }> {
   const { carrier, orders, shipments, trackingMap } = params;
   const actorName =
     carrier === "ecotrack"
@@ -69,6 +72,7 @@ export async function reconcileCarrierBatchOrders(params: {
 
   let syncedCount = 0;
   let revertedCount = 0;
+  let healedCount = 0;
 
   for (const order of orders) {
     const sh = shipments[order.id];
@@ -91,7 +95,8 @@ export async function reconcileCarrierBatchOrders(params: {
         }
         order.status = "transferee";
       }
-      const authenticDeliveredAt = resolveCarrierDeliveredAtIso(trkData);
+      const strictDeliveredAt = resolveAuthoritativeCarrierDeliveredAtIso(trkData);
+      const authenticDeliveredAt = strictDeliveredAt ?? resolveCarrierDeliveredAtIso(trkData);
       if (!order.isDelivered) {
         await markOrderDelivered(
           order.dbId,
@@ -105,12 +110,24 @@ export async function reconcileCarrierBatchOrders(params: {
         order.isDelivered = true;
         if (authenticDeliveredAt) order.deliveredAt = authenticDeliveredAt;
         syncedCount++;
-      } else if (
-        authenticDeliveredAt &&
-        (!order.deliveredAt ||
-          Date.parse(order.deliveredAt) - Date.parse(authenticDeliveredAt) > 60_000)
-      ) {
-        // Heal already-synced orders whose deliveredAt was previously stamped at sync time instead of real delivery date
+      } else if (strictDeliveredAt) {
+        const existingMs = order.deliveredAt ? Date.parse(order.deliveredAt) : NaN;
+        const strictMs = Date.parse(strictDeliveredAt);
+        if (!Number.isFinite(existingMs) || Math.abs(existingMs - strictMs) > 60_000) {
+          // Heal already-synced orders in BOTH directions when carrier scan proves exact delivery date
+          await markOrderDelivered(
+            order.dbId,
+            true,
+            {
+              actorId: "system",
+              actorName,
+            },
+            strictDeliveredAt
+          );
+          order.deliveredAt = strictDeliveredAt;
+          healedCount++;
+        }
+      } else if (!order.deliveredAt && authenticDeliveredAt) {
         await markOrderDelivered(
           order.dbId,
           true,
@@ -121,6 +138,7 @@ export async function reconcileCarrierBatchOrders(params: {
           authenticDeliveredAt
         );
         order.deliveredAt = authenticDeliveredAt;
+        healedCount++;
       }
     } else if (!deliveredNow && order.isDelivered && wasOrderAutoDelivered(order, carrier)) {
       const explicitSituation = `${trkData.situation || ""} ${trkData.etat_logistique || ""}`.trim();
@@ -132,24 +150,25 @@ export async function reconcileCarrierBatchOrders(params: {
         actorName: revertActorName,
       });
       order.isDelivered = false;
+      order.deliveredAt = undefined;
       revertedCount++;
     }
   }
 
-  return { syncedCount, revertedCount };
+  return { syncedCount, revertedCount, healedCount };
 }
 
-let carrierSyncInFlight: Promise<{ syncedCount: number; revertedCount: number }> | null = null;
+let carrierSyncInFlight: Promise<{ syncedCount: number; revertedCount: number; healedCount: number }> | null = null;
 
 /**
- * Full bidirectional reconciliation across E-com Delivery and DHD/EcoTrack.
+ * Full bidirectional reconciliation across E-com Delivery, DHD/EcoTrack, and ZR Express.
  */
 export async function syncAllCarrierDeliveries(options?: {
   includeEcom?: boolean;
   includeEcoTrack?: boolean;
   includeZrExpress?: boolean;
   forceRefresh?: boolean;
-}): Promise<{ syncedCount: number; revertedCount: number }> {
+}): Promise<{ syncedCount: number; revertedCount: number; healedCount: number }> {
   if (carrierSyncInFlight) {
     return carrierSyncInFlight;
   }
@@ -167,7 +186,7 @@ async function runSyncAllCarrierDeliveries(options?: {
   includeEcoTrack?: boolean;
   includeZrExpress?: boolean;
   forceRefresh?: boolean;
-}): Promise<{ syncedCount: number; revertedCount: number }> {
+}): Promise<{ syncedCount: number; revertedCount: number; healedCount: number }> {
   const includeEcom = options?.includeEcom ?? true;
   const includeEcoTrack = options?.includeEcoTrack ?? true;
   const includeZrExpress = options?.includeZrExpress ?? true;
@@ -175,8 +194,14 @@ async function runSyncAllCarrierDeliveries(options?: {
 
   let syncedCount = 0;
   let revertedCount = 0;
+  let healedCount = 0;
 
-  const orders = await listCheckoutOrders();
+  const rawOrders = await listCheckoutOrders();
+  const orders = [...rawOrders].sort((a, b) => {
+    const tb = Date.parse(b.createdAt) || 0;
+    const ta = Date.parse(a.createdAt) || 0;
+    return tb - ta;
+  });
   const [ecomStatus, ecoStatus, zrStatus, db] = await Promise.all([
     includeEcom ? getEcomStatus().catch(() => null) : Promise.resolve(null),
     includeEcoTrack ? getEcoTrackStatus().catch(() => null) : Promise.resolve(null),
@@ -210,6 +235,7 @@ async function runSyncAllCarrierDeliveries(options?: {
       });
       syncedCount += res.syncedCount;
       revertedCount += res.revertedCount;
+      healedCount += res.healedCount;
     }
   }
 
@@ -239,6 +265,7 @@ async function runSyncAllCarrierDeliveries(options?: {
       });
       syncedCount += res.syncedCount;
       revertedCount += res.revertedCount;
+      healedCount += res.healedCount;
     }
   }
 
@@ -264,8 +291,9 @@ async function runSyncAllCarrierDeliveries(options?: {
       });
       syncedCount += res.syncedCount;
       revertedCount += res.revertedCount;
+      healedCount += res.healedCount;
     }
   }
 
-  return { syncedCount, revertedCount };
+  return { syncedCount, revertedCount, healedCount };
 }

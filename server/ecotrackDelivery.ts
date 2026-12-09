@@ -17,7 +17,7 @@ import {
 } from "../shared/carrierStatus";
 import { parseCarrierTimestamp } from "../shared/carrierHistory";
 import { getCloudToken } from "./persistentStore";
-import type { EcomTrackingInfo } from "./ecomDelivery";
+import type { EcomTrackingHistory, EcomTrackingInfo } from "./ecomDelivery";
 
 const CLOUD_URL =
   "https://api.github.com/repos/ahlammwali-rgb/missensuelle-db/contents/ecotrack-state.json";
@@ -1183,11 +1183,13 @@ export function buildEcoTrackingItem(trk: string, rawNode: RawEcoTrackingNode): 
     isCarrierStatusTextReturned(rawStatus) ||
     isCarrierStatusTextReturned(sit);
 
-  const hasDeliveredDate =
-    hasValidDeliveredDate(info.livred_at) ||
-    hasValidDeliveredDate(info.delivered_at) ||
-    hasValidDeliveredDate(rawNode.livred_at) ||
-    hasValidDeliveredDate(rawNode.delivered_at);
+  const deliveredAtStr = firstNonEmptyStr(
+    info.livred_at,
+    info.delivered_at,
+    rawNode.livred_at,
+    rawNode.delivered_at
+  );
+  const hasDeliveredDate = hasValidDeliveredDate(deliveredAtStr);
 
   const isDelivered =
     !isReturned &&
@@ -1211,6 +1213,46 @@ export function buildEcoTrackingItem(trk: string, rawNode: RawEcoTrackingNode): 
       rawStatus === "livree" ||
       rawStatus === "livred");
 
+  const mappedHistory: EcomTrackingHistory[] = events.map(a => {
+    const evLabel = a.status ? formatEcoStatusLabel(a.status) : "";
+    const evStatusNorm = normCarrierText(a.status).replace(/[\s-]+/g, "_");
+    const reasonText = firstNonEmptyStr(a.reason);
+    const sitText =
+      evStatusNorm === "attempt_delivery" && reasonText
+        ? `Tentative — ${reasonText}`
+        : firstNonEmptyStr(a.status_label, reasonText, a.raw_status, evLabel, a.situation, a.etat) || sit;
+    return {
+      date: resolveEcoEventDate(a),
+      ville: firstNonEmptyStr(a.station, a.location, a.wilaya, a.commune, a.hub),
+      situation: sitText,
+      commentaire:
+        firstNonEmptyStr(
+          a.details,
+          a.description,
+          a.comment,
+          a.commentaire,
+          evStatusNorm !== "attempt_delivery" ? reasonText : ""
+        ) || (a.driver ? `Livreur : ${a.driver}` : undefined),
+    };
+  });
+
+  if (
+    isDelivered &&
+    hasDeliveredDate &&
+    !mappedHistory.some(h => isCarrierStatusTextDelivered(h.situation) && parseCarrierTimestamp(h.date) !== null)
+  ) {
+    mappedHistory.push({
+      date: deliveredAtStr,
+      ville: firstNonEmptyStr(
+        (info as RawEcoEvent).commune,
+        (info as RawEcoEvent).wilaya,
+        (rawNode as RawEcoEvent).commune
+      ),
+      situation: "Livré",
+      commentaire: "Livraison confirmée (DHD/EcoTrack)",
+    });
+  }
+
   return {
     tracking: trk,
     date_creation: firstNonEmptyStr(info.date_creation, info.created_at, rawNode.date_creation, rawNode.created_at) || undefined,
@@ -1225,28 +1267,7 @@ export function buildEcoTrackingItem(trk: string, rawNode: RawEcoTrackingNode): 
         rawNorm.includes("encaisse_paye") ||
         rawNorm.includes("paye_et_archive") ||
         rawStatus === "paye"),
-    historique: events.map(a => {
-      const evLabel = a.status ? formatEcoStatusLabel(a.status) : "";
-      const evStatusNorm = normCarrierText(a.status).replace(/[\s-]+/g, "_");
-      const reasonText = firstNonEmptyStr(a.reason);
-      const sitText =
-        evStatusNorm === "attempt_delivery" && reasonText
-          ? `Tentative — ${reasonText}`
-          : firstNonEmptyStr(a.status_label, reasonText, a.raw_status, evLabel, a.situation, a.etat) || sit;
-      return {
-        date: resolveEcoEventDate(a),
-        ville: firstNonEmptyStr(a.station, a.location, a.wilaya, a.commune, a.hub),
-        situation: sitText,
-        commentaire:
-          firstNonEmptyStr(
-            a.details,
-            a.description,
-            a.comment,
-            a.commentaire,
-            evStatusNorm !== "attempt_delivery" ? reasonText : ""
-          ) || (a.driver ? `Livreur : ${a.driver}` : undefined),
-      };
-    }),
+    historique: mappedHistory,
   };
 }
 
@@ -1456,9 +1477,16 @@ async function runEcoTrackTrackingBatch(
   const toFetch: string[] = [];
   for (const trk of unique) {
     const cached = forceRefresh ? undefined : ecoTrackingCache.get(trk.toLowerCase());
-    if (cached && now - cached.at < ECO_TRACKING_TTL) {
+    const missingDeliveredDate =
+      cached &&
+      isCarrierTrackingDelivered(cached.data) &&
+      !(cached.data.historique || []).some(
+        h => isCarrierStatusTextDelivered(h.situation) && parseCarrierTimestamp(h.date) !== null
+      );
+    if (cached && now - cached.at < ECO_TRACKING_TTL && !missingDeliveredDate) {
       result[trk] = cached.data;
     } else {
+      if (cached) result[trk] = cached.data;
       toFetch.push(trk);
     }
   }
@@ -1524,15 +1552,15 @@ async function runEcoTrackTrackingBatch(
   // If the account has > maxFrontPages and some requested trackings are still missing,
   // scan recent tail pages sequentially so DHD's per-minute quota is never blasted.
   if (!ordersApiErrored && lastPageDetected > maxFrontPages && toFetch.some(t => !result[t])) {
-    const tailWindow = forceRefresh ? 6 : 3;
+    const tailWindow = forceRefresh ? 8 : 4;
     const tailStop = Math.max(maxFrontPages + 1, lastPageDetected - tailWindow);
     for (let page = lastPageDetected; page >= tailStop; page--) {
       if (toFetch.every(t => Boolean(result[t])) || ordersApiErrored) break;
       await fetchOrdersPage(page);
     }
 
-    if (forceRefresh && !ordersApiErrored && tailStop > maxFrontPages + 1 && toFetch.some(t => !result[t])) {
-      const midEnd = Math.min(tailStop - 1, 20);
+    if (!ordersApiErrored && tailStop > maxFrontPages + 1 && toFetch.some(t => !result[t])) {
+      const midEnd = Math.min(tailStop - 1, forceRefresh ? 24 : 12);
       for (let page = maxFrontPages + 1; page <= midEnd; page++) {
         if (toFetch.every(t => Boolean(result[t])) || ordersApiErrored) break;
         const hasMore = await fetchOrdersPage(page);
@@ -1541,15 +1569,24 @@ async function runEcoTrackTrackingBatch(
     }
   }
 
-  // 2) Enrich missing trackings OR (on explicit manual forceRefresh) active parcels with empty historique via /api/v1/get/tracking/info
+  // 2) Enrich missing trackings OR delivered parcels lacking a valid delivery scan timestamp via /api/v1/get/tracking/info
   // Never run per-parcel enrichment storms if /get/orders already hit 429/error.
   if (!ordersApiErrored) {
     const missingFromOrders = toFetch.filter(t => !result[t]);
-    const cappedMissing = forceRefresh ? missingFromOrders : missingFromOrders.slice(0, 6);
-    const emptyHistoryPriority = forceRefresh
-      ? toFetch.filter(t => result[t] && (!result[t].historique || result[t].historique!.length === 0))
-      : [];
-    const toEnrich = Array.from(new Set([...cappedMissing, ...emptyHistoryPriority]));
+    const cappedMissing = forceRefresh ? missingFromOrders : missingFromOrders.slice(0, 12);
+    const emptyHistoryDelivered = toFetch.filter(t => {
+      const item = result[t];
+      if (!item) return false;
+      const hist = Array.isArray(item.historique) ? item.historique : [];
+      if (isCarrierTrackingDelivered(item)) {
+        return !hist.some(h => isCarrierStatusTextDelivered(h.situation) && parseCarrierTimestamp(h.date) !== null);
+      }
+      return forceRefresh && hist.length === 0;
+    });
+    const cappedHistoryEnrich = forceRefresh
+      ? emptyHistoryDelivered
+      : emptyHistoryDelivered.slice(0, 15);
+    const toEnrich = Array.from(new Set([...cappedMissing, ...cappedHistoryEnrich]));
 
     for (const trk of toEnrich) {
       if (!isTestEnv() && reqPriority === "background" && Date.now() < ecoBackgroundCooldownUntil) {

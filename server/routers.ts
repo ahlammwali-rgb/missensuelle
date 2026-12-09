@@ -272,11 +272,15 @@ export const appRouter = router({
         throw new TRPCError({ code: "UNAUTHORIZED", message: "Mot de passe ou code confirmateur incorrect." });
       }),
     logout: publicProcedure.mutation(({ ctx }) => {
+      const isHttps = ctx.req.protocol === "https" || ctx.req.headers["x-forwarded-proto"] === "https";
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      if (ctx.req.headers?.cookie?.includes(ADMIN_PASSWORD_COOKIE)) {
-        ctx.res.clearCookie(ADMIN_PASSWORD_COOKIE, { path: "/", httpOnly: true, maxAge: -1 });
-      }
+      ctx.res.clearCookie(ADMIN_PASSWORD_COOKIE, {
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isHttps,
+      });
       return { success: true } as const;
     }),
     setupStatus: publicProcedure.query(() => getAdminSetupStatus()),
@@ -387,7 +391,7 @@ export const appRouter = router({
             forceRefresh: input?.forceRefresh ?? true,
           });
         } catch {
-          return { syncedCount: 0, revertedCount: 0 };
+          return { syncedCount: 0, revertedCount: 0, healedCount: 0 };
         }
       }),
     setOrderCarrier: adminProcedure
@@ -862,7 +866,7 @@ export const appRouter = router({
         .input(z.object({ tracking: z.string().min(1) }))
         .query(({ input }) => ecomGuard(() => getEcomTracking(input.tracking))),
       trackBatch: adminProcedure
-        .input(z.object({ trackings: z.array(z.string()).max(500), forceRefresh: z.boolean().optional() }))
+        .input(z.object({ trackings: z.array(z.string()).max(2000), forceRefresh: z.boolean().optional() }))
         .query(({ input }) =>
           ecomGuard(async () => {
             const batch = await getEcomTrackingBatch(input.trackings, { forceRefresh: input.forceRefresh });
@@ -882,7 +886,7 @@ export const appRouter = router({
           })
         ),
       refreshBatch: adminProcedure
-        .input(z.object({ trackings: z.array(z.string()).max(500) }))
+        .input(z.object({ trackings: z.array(z.string()).max(2000) }))
         .mutation(({ input }) =>
           ecomGuard(async () => {
             const batch = await getEcomTrackingBatch(input.trackings, { forceRefresh: true });
@@ -960,7 +964,7 @@ export const appRouter = router({
       .input(z.object({ tracking: z.string().min(1).max(100) }))
       .mutation(({ input }) => ecomGuard(() => validateEcoTrackOrder(input.tracking))),
     trackBatch: adminProcedure
-      .input(z.object({ trackings: z.array(z.string()).max(500), forceRefresh: z.boolean().optional() }))
+      .input(z.object({ trackings: z.array(z.string()).max(2000), forceRefresh: z.boolean().optional() }))
       .query(({ input }) =>
         ecomGuard(async () => {
           const batch = await getEcoTrackTrackingBatch(input.trackings, { forceRefresh: input.forceRefresh });
@@ -980,7 +984,7 @@ export const appRouter = router({
         })
       ),
     refreshBatch: adminProcedure
-      .input(z.object({ trackings: z.array(z.string()).max(500) }))
+      .input(z.object({ trackings: z.array(z.string()).max(2000) }))
       .mutation(({ input }) =>
         ecomGuard(async () => {
           const batch = await getEcoTrackTrackingBatch(input.trackings, { forceRefresh: true });
@@ -1084,7 +1088,7 @@ export const appRouter = router({
       )
       .mutation(({ input }) => ecomGuard(() => generateZrLabels(input.trackingNumbers, input.mode))),
     trackBatch: adminProcedure
-      .input(z.object({ trackings: z.array(z.string()).max(500), forceRefresh: z.boolean().optional() }))
+      .input(z.object({ trackings: z.array(z.string()).max(2000), forceRefresh: z.boolean().optional() }))
       .query(({ input }) =>
         ecomGuard(async () => {
           const batch = await getZrTrackingBatch(input.trackings, Boolean(input.forceRefresh));
@@ -1102,7 +1106,7 @@ export const appRouter = router({
         })
       ),
     refreshBatch: adminProcedure
-      .input(z.object({ trackings: z.array(z.string()).max(500) }))
+      .input(z.object({ trackings: z.array(z.string()).max(2000) }))
       .mutation(({ input }) =>
         ecomGuard(async () => {
           const batch = await getZrTrackingBatch(input.trackings, true);
