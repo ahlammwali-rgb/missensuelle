@@ -1507,6 +1507,9 @@ function extractClientIpFromReq(req: Request): string {
   return raw || req.ip || req.socket.remoteAddress || "";
 }
 
+const recentMetaCapiByPhoneProduct = new Map<string, number>();
+const META_CAPI_PHONE_PRODUCT_DEDUP_MS = 15 * 60 * 1000;
+
 function dispatchOrderMetaCapiPurchase(params: {
   orderNumber: string;
   totalDzd: number;
@@ -1522,6 +1525,17 @@ function dispatchOrderMetaCapiPurchase(params: {
   userAgent?: string;
   targetOrder?: CheckoutOrder;
 }) {
+  const cleanPhone = params.phone.replace(/[\s\-\.]/g, "").replace(/^(\+213|00213)/, "0");
+  const primaryProd = params.productIds[0] || "store-product";
+  const dedupKey = `${cleanPhone}:${primaryProd}`;
+  const nowMs = Date.now();
+  const prevSentAt = recentMetaCapiByPhoneProduct.get(dedupKey);
+  if (cleanPhone && prevSentAt && nowMs - prevSentAt < META_CAPI_PHONE_PRODUCT_DEDUP_MS) {
+    return;
+  }
+  if (cleanPhone) {
+    recentMetaCapiByPhoneProduct.set(dedupKey, nowMs);
+  }
   void sendMetaCapiPurchaseEvent({
     orderNumber: params.orderNumber,
     totalDzd: params.totalDzd,
@@ -1577,9 +1591,9 @@ export async function submitCheckoutOrder(
       const existing = memoryOrders.find(o => o.dbId === current.orderId);
       if (existing) return sessionOrderResult({ id: existing.dbId, orderNumber: existing.id, total: existing.total });
     }
-    // Deduplication guard: block rapid duplicate submissions for the same customer/phone within 60s
+    // Deduplication guard: block rapid duplicate submissions for the same customer/phone within 5 minutes
     const cleanPhone = payload.phone.replace(/[\s\-\.]/g, "").replace(/^(\+213|00213)/, "0");
-    const recentCutoff = Date.now() - 60 * 1000;
+    const recentCutoff = Date.now() - 5 * 60 * 1000;
     const targetProductId = payload.items[0]?.productId;
     const existingRecent = memoryOrders.find(o => {
       const orderTime = new Date(o.createdAt).getTime();

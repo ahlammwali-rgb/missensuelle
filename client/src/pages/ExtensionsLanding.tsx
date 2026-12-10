@@ -15,7 +15,12 @@ import {
   submitCheckoutOrder,
 } from "@/lib/checkout-api";
 import { getCatalogProducts, normalizeExtensionShadeName, type Product } from "@/lib/store-data";
-import { initializePixels, trackPixelEvent } from "@/lib/tracking";
+import {
+  identifyMetaUser,
+  identifyTikTokUser,
+  initializePixels,
+  trackPixelEvent,
+} from "@/lib/tracking";
 import { useStoreShippingRates } from "@/components/StoreLayout";
 import { shippingFeeFor } from "@shared/shipping";
 import "./extensions-template.css";
@@ -533,6 +538,7 @@ export default function ExtensionsLanding({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting || orderNumber) return;
     setSubmitError("");
 
     if (variants.length > 0 && ((hasPackOffer && (!c1 || !c2)) || (!hasPackOffer && !c1))) {
@@ -579,6 +585,14 @@ export default function ExtensionsLanding({
         : `1 achetée + 2ème gratuite`;
       const finalCommune = resolvedCommune;
       const token = ensureToken();
+
+      identifyTikTokUser(cleanPhone, customer.trim());
+      identifyMetaUser({
+        phone: cleanPhone,
+        customer: customer.trim(),
+        wilaya,
+        commune: finalCommune,
+      });
 
       const result = await submitCheckoutOrder(token, {
         source: "product",
@@ -650,6 +664,9 @@ export default function ExtensionsLanding({
         event_id: `purchase_${result.orderNumber}`,
         phone: cleanPhone,
         customer: customer.trim(),
+        wilaya,
+        commune: finalCommune,
+        source_page: "extensions-landing",
       });
 
       setOrderNumber(result.orderNumber);
@@ -986,8 +1003,12 @@ export default function ExtensionsLanding({
             </div>
           )}
 
-          <button className="go2" type="submit" disabled={submitting}>
-            {submitting ? "جاري إرسال طلبك..." : `✅ ${isCustomModel && cfg?.ctaLabelAr ? cfg.ctaLabelAr : "تأكيد الطلب"} — ${grandTotal} DA`}
+          <button className="go2" type="submit" disabled={submitting || Boolean(orderNumber)}>
+            {orderNumber
+              ? "✅ تم استلام طلبك بنجاح"
+              : submitting
+                ? "جاري إرسال طلبك..."
+                : `✅ ${isCustomModel && cfg?.ctaLabelAr ? cfg.ctaLabelAr : "تأكيد الطلب"} — ${grandTotal} DA`}
           </button>
 
           {orderNumber && (
@@ -1015,7 +1036,7 @@ export default function ExtensionsLanding({
         ) : null}
       </div>
 
-      <div className={`st${hideSticky ? " hide" : ""}`} id="st">
+      <div className={`st${hideSticky || Boolean(orderNumber) ? " hide" : ""}`} id="st">
         <a href="#f" onClick={scrollToForm}>
           <b>{isCustomModel && cfg?.ctaLabelAr ? `${cfg.ctaLabelAr} 🛒` : "اطلبي الآن 🛒"}</b>
           <span>{packPrice} DA • {hasPackOffer && !isCustomModel ? "الثانية مجاناً 🎁" : "الدفع عند الاستلام ✨"}</span>

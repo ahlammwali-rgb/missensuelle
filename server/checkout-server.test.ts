@@ -91,4 +91,29 @@ describe("checkout server contract", () => {
     expect(persisted?.wilaya).toBe("وهران");
     expect(persisted?.commune).toBe("بئر الجير");
   });
+
+  it("blocks rapid duplicate submissions for the same phone and product within 5 minutes", async () => {
+    const { submitCheckoutOrder } = await import("./checkout");
+    const extPayload = {
+      source: "product" as const,
+      customer: "Samira Ext",
+      phone: "0559 11 22 33",
+      wilaya: "Alger",
+      commune: "Hydra",
+      address: "Hydra",
+      note: "",
+      delivery: "home" as const,
+      items: [{ productId: "p-005", quantity: 2, color: "Noir", size: "Standard" }],
+    };
+    const first = await submitCheckoutOrder({
+      token: "770e8400-e29b-41d4-a716-446655440010",
+      payload: extPayload,
+    });
+    const second = await submitCheckoutOrder({
+      token: "770e8400-e29b-41d4-a716-446655440011",
+      payload: extPayload,
+    });
+    expect(second.orderNumber).toBe(first.orderNumber);
+    expect(second.orderId).toBe(first.orderId);
+  });
 });
