@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import { openTelDialer, saveAdminResumeState } from "@/lib/admin-resume";
 import {
   Truck,
   PackageCheck,
@@ -426,8 +427,9 @@ export function TransferredOrdersPanel({
 
   const callPhone = (phone: string) => {
     const clean = phone.replace(/[\s().-]/g, "");
+    saveAdminResumeState({ scrollY: typeof window !== "undefined" ? window.scrollY : 0 });
     notify("Ouverture de l'appel téléphonique…");
-    window.location.href = `tel:${clean}`;
+    openTelDialer(clean);
   };
 
   const dateRangeBounds = useMemo(() => {

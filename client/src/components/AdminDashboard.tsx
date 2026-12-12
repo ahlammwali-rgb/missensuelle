@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { loadAdminResumeState, saveAdminResumeState } from "@/lib/admin-resume";
 import {
   AlarmClock,
   AlertTriangle,
@@ -199,7 +200,10 @@ export function AdminDashboard({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nrpSubFilter, setNrpSubFilter] = useState<"all" | 1 | 2 | 3>("all");
   const [openNrpMenuOrderId, setOpenNrpMenuOrderId] = useState<string | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [visibleLimit, setVisibleLimit] = useState(() =>
+    Math.max(PAGE_SIZE, loadAdminResumeState()?.visibleLimit ?? PAGE_SIZE)
+  );
+  const didMountFilterResetRef = useRef(false);
   const [kpiSlideIndex, setKpiSlideIndex] = useState<0 | 1>(0);
   const kpiSliderRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -273,8 +277,16 @@ export function AdminDashboard({
   };
 
   useEffect(() => {
+    if (!didMountFilterResetRef.current) {
+      didMountFilterResetRef.current = true;
+      return;
+    }
     setVisibleLimit(PAGE_SIZE);
   }, [activeStatus, query, period, nrpSubFilter]);
+
+  useEffect(() => {
+    saveAdminResumeState({ visibleLimit });
+  }, [visibleLimit]);
 
   const copyId = async (id: string) => {
     try {

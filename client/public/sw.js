@@ -1,5 +1,5 @@
-// Miss Sensuelle Admin Service Worker v9 (Web Push + Deep-Link Routing)
-const CACHE_NAME = "ms-admin-v9";
+// Miss Sensuelle Admin Service Worker v10 (Web Push + Deep-Link Routing)
+const CACHE_NAME = "ms-admin-v10";
 const PRECACHE_URLS = [
   "/admin",
   "/manifest.json",
@@ -13,7 +13,8 @@ const PRECACHE_URLS = [
 ];
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
+  // Never force skipWaiting() during an active confirmateur call session;
+  // let the new service worker activate cleanly on the next cold start.
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_URLS).catch(() => undefined);
@@ -23,16 +24,13 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    Promise.all([
-      self.clients.claim(),
-      caches.keys().then((keys) => {
-        return Promise.all(
-          keys.map((key) => {
-            if (key !== CACHE_NAME) return caches.delete(key);
-          })
-        );
-      })
-    ])
+    caches.keys().then((keys) => {
+      return Promise.all(
+        keys.map((key) => {
+          if (key !== CACHE_NAME) return caches.delete(key);
+        })
+      );
+    })
   );
 });
 

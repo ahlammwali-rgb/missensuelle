@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { openTelDialer, saveAdminResumeState } from "@/lib/admin-resume";
 import { ArrowRightCircle, Check, Clipboard, Eye, Filter, Phone, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatDZD } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
@@ -132,7 +133,8 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
       return;
     }
     await copyText(phone);
-    window.location.href = `tel:${normalizedPhone(phone)}`;
+    saveAdminResumeState({ scrollY: typeof window !== "undefined" ? window.scrollY : 0 });
+    openTelDialer(normalizedPhone(phone));
   };
 
   const update = (item: AbandonedCheckout, status: AbandonedCheckout["recoveryStatus"]) => {

@@ -23,6 +23,15 @@ import "./admin-app.css";
 import { PixelDiagnostics } from "@/components/PixelDiagnostics";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import {
+  clearAdminResumeState,
+  clearOrderModalDraft,
+  loadAdminResumeState,
+  loadOrderModalDraft,
+  openTelDialer,
+  saveAdminResumeState,
+  saveOrderModalDraft,
+} from "@/lib/admin-resume";
+import {
   GcomeBottomWaveBar,
   GcomeMenuAiIcon,
   GcomeMenuBagIcon,
@@ -268,23 +277,37 @@ function AdminPageContent() {
   const meQuery = trpc.auth.me.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
   const isOwner = !String(meQuery.data?.openId || "").startsWith("staff:");
   const currentActorName = meQuery.data?.name || "Miss Sensuelle";
+  const initialUrlParams = useMemo(() => {
+    if (typeof window === "undefined") return new URLSearchParams();
+    return new URLSearchParams(window.location.search);
+  }, []);
+  const initialResumeState = useMemo(() => loadAdminResumeState(), []);
   const [section, setSection] = useState<AdminSection>(() => {
-    const requested = new URLSearchParams(window.location.search).get("section");
-    return requested === "abandoned" || requested === "catalogue" || requested === "stores" || requested === "settings" || requested === "ecom" || requested === "sheet" || requested === "transferred" || requested === "returns" || requested === "staff" || requested === "finance" || requested === "billing" || requested === "archives" ? requested : "dashboard";
+    const requested = initialUrlParams.get("section");
+    if (requested === "abandoned" || requested === "catalogue" || requested === "stores" || requested === "settings" || requested === "ecom" || requested === "sheet" || requested === "transferred" || requested === "returns" || requested === "staff" || requested === "finance" || requested === "billing" || requested === "archives") {
+      return requested;
+    }
+    return initialResumeState?.section ?? "dashboard";
   });
-  const [activeStoreFilter, setActiveStoreFilter] = useState<string>("all");
+  const [activeStoreFilter, setActiveStoreFilter] = useState<string>(() => initialResumeState?.activeStoreFilter ?? "all");
   const [catalogStoreFilter, setCatalogStoreFilter] = useState<string>("all");
-  const [activeStatus, setActiveStatus] = useState<"all" | OrderStatus>("all");
-  const [query, setQuery] = useState("");
-  const [period, setPeriod] = useState("Toutes les dates");
+  const [activeStatus, setActiveStatus] = useState<"all" | OrderStatus>(() => initialResumeState?.activeStatus ?? "all");
+  const [query, setQuery] = useState(() => initialResumeState?.query ?? "");
+  const [period, setPeriod] = useState(() => initialResumeState?.period ?? "Toutes les dates");
   const [selected, setSelected] = useState<CheckoutOrder | null>(null);
   const [isCreatingOrder, setIsCreatingOrder] = useState<boolean>(false);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
   const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
   const [livePushNotifs, setLivePushNotifs] = useState<AdminNotificationItem[]>([]);
-  const [historyOrderId, setHistoryOrderId] = useState<string | null>(null);
-  const [postponeOrderId, setPostponeOrderId] = useState<string | null>(null);
-  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [historyOrderId, setHistoryOrderId] = useState<string | null>(() => initialResumeState?.historyOrderId ?? null);
+  const [postponeOrderId, setPostponeOrderId] = useState<string | null>(() => initialResumeState?.postponeOrderId ?? null);
+  const [cancelOrderId, setCancelOrderId] = useState<string | null>(() => initialResumeState?.cancelOrderId ?? null);
+  const pendingRestoreOrderIdRef = useRef<string | null>(
+    initialUrlParams.get("orderId") || (initialUrlParams.get("section") ? null : initialResumeState?.selectedOrderId ?? null)
+  );
+  const pendingRestoreScrollYRef = useRef<number | null>(
+    initialUrlParams.get("orderId") || initialUrlParams.get("section") ? null : (initialResumeState?.scrollY ?? null)
+  );
   const [dismissedReminders, setDismissedReminders] = useState<Record<string, string>>({});
   const [dueReminderOrder, setDueReminderOrder] = useState<CheckoutOrder | null>(null);
   type ToastType = "normal" | "urgent" | "victory" | "order";
@@ -308,6 +331,7 @@ function AdminPageContent() {
     } catch {}
     try {
       localStorage.removeItem("ms_admin_has_session");
+      clearAdminResumeState();
     } catch {}
     setIsProfileModalOpen(false);
     setIsMoreMenuOpen(false);
@@ -412,6 +436,51 @@ function AdminPageContent() {
   }, []);
   const serverOrders = ordersQuery.data ?? [];
   const orderById = useMemo(() => new Map(serverOrders.map(order => [order.id, order])), [serverOrders]);
+
+  useEffect(() => {
+    if (!ordersQuery.isFetched && orderById.size === 0) return;
+
+    if (pendingRestoreOrderIdRef.current) {
+      const targetId = pendingRestoreOrderIdRef.current;
+      const matched = orderById.get(targetId);
+      if (matched) {
+        setSelected(matched);
+        pendingRestoreOrderIdRef.current = null;
+      } else if (ordersQuery.isFetched) {
+        pendingRestoreOrderIdRef.current = null;
+      }
+    }
+
+    if (pendingRestoreScrollYRef.current !== null && orderById.size > 0) {
+      const targetY = pendingRestoreScrollYRef.current;
+      pendingRestoreScrollYRef.current = null;
+      if (targetY > 0) {
+        window.requestAnimationFrame(() => {
+          window.setTimeout(() => {
+            window.scrollTo({ top: targetY, behavior: "auto" });
+          }, 60);
+        });
+      }
+    }
+  }, [orderById, ordersQuery.isFetched]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const latest = orderById.get(selected.id);
+    if (!latest) return;
+    if (
+      latest !== selected &&
+      (latest.status !== selected.status ||
+        latest.nrpLevel !== selected.nrpLevel ||
+        latest.carrier !== selected.carrier ||
+        latest.total !== selected.total ||
+        latest.customer !== selected.customer ||
+        latest.phone !== selected.phone ||
+        latest.note !== selected.note)
+    ) {
+      setSelected(latest);
+    }
+  }, [orderById, selected]);
 
   useEffect(() => {
     if (serverOrders.length === 0) return;
@@ -1497,7 +1566,38 @@ function AdminPageContent() {
     return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
   }, []);
 
-  const callCustomer = async (phone: string) => { const clean = phone.replace(/[\s().-]/g, ""); try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(clean); else throw new Error("clipboard"); } catch { try { const area = document.createElement("textarea"); area.value = clean; area.style.position = "fixed"; area.style.opacity = "0"; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove(); } catch {} } notify("Numéro copié · ouverture du téléphone…"); window.location.href = `tel:${clean}`; };
+  const callCustomer = async (phone: string) => {
+    const clean = phone.replace(/[\s().-]/g, "");
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(clean);
+      else throw new Error("clipboard");
+    } catch {
+      try {
+        const area = document.createElement("textarea");
+        area.value = clean;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+      } catch {}
+    }
+    saveAdminResumeState({
+      section,
+      activeStoreFilter,
+      activeStatus,
+      period,
+      query,
+      selectedOrderId: selected?.id ?? null,
+      historyOrderId,
+      postponeOrderId,
+      cancelOrderId,
+      scrollY: typeof window !== "undefined" ? window.scrollY : 0,
+    });
+    notify("Numéro copié · ouverture du téléphone…");
+    openTelDialer(clean);
+  };
   const handleCallOrder = (order: Order | CheckoutOrder) => {
     const source = orderById.get(order.id);
     if (source?.dbId) {
@@ -1539,6 +1639,48 @@ function AdminPageContent() {
   const exportOrders = () => { const header = ["ID", "Date", "Client", "Téléphone", "Produit", "Quantité", "Couleur", "Taille", "Type Livraison", "Total", "Wilaya", "Commune", "Adresse", "Note", "Statut"]; const rows = filtered.map(order => [order.id, order.createdAt, order.customer, order.phone, order.product, order.quantity, order.color ?? "", order.size ?? "", order.delivery === "office" ? "Bureau" : "Domicile", order.total, order.wilaya, order.commune, order.address, order.note, order.status]); const csv = [header, ...rows].map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n"); const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = `miss-sensuelle-commandes-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url); notify("Export CSV prêt"); };
   const abandonedCount = abandonedQuery.data?.length;
   const go = (next: AdminSection) => setSection(next);
+
+  useEffect(() => {
+    saveAdminResumeState({
+      section,
+      activeStoreFilter,
+      activeStatus,
+      period,
+      query,
+      selectedOrderId: selected?.id ?? null,
+      historyOrderId,
+      postponeOrderId,
+      cancelOrderId,
+    });
+  }, [section, activeStoreFilter, activeStatus, period, query, selected?.id, historyOrderId, postponeOrderId, cancelOrderId]);
+
+  useEffect(() => {
+    const persistWithScroll = () => {
+      saveAdminResumeState({
+        section,
+        activeStoreFilter,
+        activeStatus,
+        period,
+        query,
+        selectedOrderId: selected?.id ?? null,
+        historyOrderId,
+        postponeOrderId,
+        cancelOrderId,
+        scrollY: typeof window !== "undefined" ? window.scrollY : 0,
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") persistWithScroll();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", persistWithScroll);
+    window.addEventListener("beforeunload", persistWithScroll);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", persistWithScroll);
+      window.removeEventListener("beforeunload", persistWithScroll);
+    };
+  }, [section, activeStoreFilter, activeStatus, period, query, selected?.id, historyOrderId, postponeOrderId, cancelOrderId]);
 
   const activeHistoryOrder = historyOrderId ? orderById.get(historyOrderId) ?? null : null;
   const activePostponeOrder = postponeOrderId ? orderById.get(postponeOrderId) ?? null : null;
@@ -2000,7 +2142,7 @@ function AdminPageContent() {
     onClose={() => setIsCreatingOrder(false)}
     onCreate={handleCreateOrder}
   />
-)}{selected && <OrderModal key={selected.id} order={selected} isSaving={updateOrderDetails.isPending} onClose={() => setSelected(null)} onCall={() => handleCallOrder(selected)} onWhatsApp={() => handleWhatsAppOrder(selected)} onOpenHistory={() => setHistoryOrderId(selected.id)} onOpenPostpone={() => setPostponeOrderId(selected.id)} onOpenCancel={() => setCancelOrderId(selected.id)} onSetNrpLevel={lvl => updateStatusWithMeta(selected.id, "ne_repond_pas", { nrpLevel: lvl })} onSetCarrier={carrier => handleSetCarrier(selected.id, carrier)} onUpdate={updateStatus} onSaveDetails={saveOrderDetails} onDelete={handleDeleteOrder} onCopy={() => { void copyOrderDetails(selected, notify); setSelected(null); }} />}{activeHistoryOrder && (
+)}{selected && <OrderModal key={selected.id} order={selected} isSaving={updateOrderDetails.isPending} onClose={() => { clearOrderModalDraft(selected.id); setSelected(null); }} onCall={() => handleCallOrder(selected)} onWhatsApp={() => handleWhatsAppOrder(selected)} onOpenHistory={() => setHistoryOrderId(selected.id)} onOpenPostpone={() => setPostponeOrderId(selected.id)} onOpenCancel={() => setCancelOrderId(selected.id)} onSetNrpLevel={lvl => updateStatusWithMeta(selected.id, "ne_repond_pas", { nrpLevel: lvl })} onSetCarrier={carrier => handleSetCarrier(selected.id, carrier)} onUpdate={updateStatus} onSaveDetails={saveOrderDetails} onDelete={handleDeleteOrder} onCopy={() => { void copyOrderDetails(selected, notify); clearOrderModalDraft(selected.id); setSelected(null); }} />}{activeHistoryOrder && (
   <Suspense fallback={null}>
     <OrderHistoryModal
       order={activeHistoryOrder}
@@ -4504,30 +4646,34 @@ function OrderModal({
   const initialParsed = useMemo(() => parseInitialOrderItems(order, catalog), [order, catalog]);
   const initialLoc = useMemo(() => resolveEditableLocation(order.wilaya, order.commune), [order.wilaya, order.commune]);
 
-  const [customer, setCustomer] = useState(order.customer);
-  const [phone, setPhone] = useState(order.phone);
-  const [productId, setProductId] = useState(initialParsed.prod1.id || "p-008");
-  const [productName, setProductName] = useState(initialParsed.prod1Name);
-  const [quantity, setQuantity] = useState(initialParsed.qty1);
+  const initialDraft = useMemo(() => loadOrderModalDraft(order.id), [order.id]);
+
+  const [customer, setCustomer] = useState(initialDraft?.customer ?? order.customer);
+  const [phone, setPhone] = useState(initialDraft?.phone ?? order.phone);
+  const [productId, setProductId] = useState(initialDraft?.productId ?? (initialParsed.prod1.id || "p-008"));
+  const [productName, setProductName] = useState(initialDraft?.productName ?? initialParsed.prod1Name);
+  const [quantity, setQuantity] = useState(initialDraft?.quantity ?? initialParsed.qty1);
 
   // 2nd Product (Cross-Sell) states
-  const [hasSecondProduct, setHasSecondProduct] = useState<boolean>(initialParsed.hasSecond);
-  const [secondProductId, setSecondProductId] = useState<string>(initialParsed.prod2.id);
-  const [secondProductName, setSecondProductName] = useState<string>(initialParsed.prod2Name);
-  const [secondQuantity, setSecondQuantity] = useState<number>(initialParsed.qty2);
-  const [crossSellDiscount, setCrossSellDiscount] = useState<number>(0);
+  const [hasSecondProduct, setHasSecondProduct] = useState<boolean>(initialDraft?.hasSecondProduct ?? initialParsed.hasSecond);
+  const [secondProductId, setSecondProductId] = useState<string>(initialDraft?.secondProductId ?? initialParsed.prod2.id);
+  const [secondProductName, setSecondProductName] = useState<string>(initialDraft?.secondProductName ?? initialParsed.prod2Name);
+  const [secondQuantity, setSecondQuantity] = useState<number>(initialDraft?.secondQuantity ?? initialParsed.qty2);
+  const [crossSellDiscount, setCrossSellDiscount] = useState<number>(initialDraft?.crossSellDiscount ?? 0);
   const [showModalNrpOptions, setShowModalNrpOptions] = useState<boolean>(false);
 
-  const [total, setTotal] = useState(order.total);
-  const [delivery, setDelivery] = useState<"home" | "office">(order.delivery || "home");
-  const [wilaya, setWilaya] = useState(initialLoc.wilaya);
-  const [commune, setCommune] = useState(initialLoc.commune);
-  const [customCommuneMode, setCustomCommuneMode] = useState<boolean>(false);
-  const [address, setAddress] = useState(order.address || "");
-  const [note, setNote] = useState(order.note || "");
+  const [total, setTotal] = useState(initialDraft?.total ?? order.total);
+  const [delivery, setDelivery] = useState<"home" | "office">(initialDraft?.delivery ?? (order.delivery || "home"));
+  const [wilaya, setWilaya] = useState(initialDraft?.wilaya ?? initialLoc.wilaya);
+  const [commune, setCommune] = useState(initialDraft?.commune ?? initialLoc.commune);
+  const [customCommuneMode, setCustomCommuneMode] = useState<boolean>(initialDraft?.customCommuneMode ?? false);
+  const [address, setAddress] = useState(initialDraft?.address ?? (order.address || ""));
+  const [note, setNote] = useState(initialDraft?.note ?? (order.note || ""));
   const [saveFeedback, setSaveFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
+    const draft = loadOrderModalDraft(order.id);
+    if (draft) return;
     const loc = resolveEditableLocation(order.wilaya, order.commune);
     setCustomer(order.customer);
     setPhone(order.phone);
@@ -4539,6 +4685,47 @@ function OrderModal({
     setAddress(order.address || "");
     setNote(order.note || "");
   }, [order.id, order.customer, order.phone, order.wilaya, order.commune, order.address, order.note, order.total, order.delivery]);
+
+  useEffect(() => {
+    saveOrderModalDraft(order.id, {
+      customer,
+      phone,
+      productId,
+      productName,
+      quantity,
+      hasSecondProduct,
+      secondProductId,
+      secondProductName,
+      secondQuantity,
+      crossSellDiscount,
+      total,
+      delivery,
+      wilaya,
+      commune,
+      customCommuneMode,
+      address,
+      note,
+    });
+  }, [
+    order.id,
+    customer,
+    phone,
+    productId,
+    productName,
+    quantity,
+    hasSecondProduct,
+    secondProductId,
+    secondProductName,
+    secondQuantity,
+    crossSellDiscount,
+    total,
+    delivery,
+    wilaya,
+    commune,
+    customCommuneMode,
+    address,
+    note,
+  ]);
 
   const selectedCatalogProduct = catalog.find(p => p.id === productId) || initialParsed.prod1;
   const isDoudoune = selectedCatalogProduct?.id === "p-008" || selectedCatalogProduct?.slug.includes("doudoune") || selectedCatalogProduct?.name.toLowerCase().includes("doudoune");
@@ -4884,6 +5071,7 @@ function OrderModal({
         address: address.trim(),
         note: note.trim(),
       });
+      clearOrderModalDraft(order.id);
       setSaveFeedback({ type: "success", text: "✅ Modifications enregistrées avec succès !" });
     } catch (err) {
       setSaveFeedback({
