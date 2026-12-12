@@ -77,6 +77,7 @@ export function ParcelScannerModal({
 
   const shipMutation = trpc.ecom.ship.useMutation();
   const zrShipMutation = trpc.zrexpress.ship.useMutation();
+  const zrValidateMutation = trpc.zrexpress.validateOrder.useMutation();
   const markReturnMutation = trpc.admin.markReturnReceived.useMutation();
 
   // Keep references to latest props/state to avoid restarting camera on re-renders
@@ -164,37 +165,48 @@ export function ParcelScannerModal({
         }
 
         try {
-          const isZr = matchedOrder.carrier === "zrexpress";
-          const results = isZr
-            ? await zrShipMutation.mutateAsync({
-                confirmee: true,
-                items: [
-                  {
-                    orderId: matchedOrder.id,
-                    deliveryMode: matchedOrder.delivery === "office" ? "office" : "home",
-                    commune: matchedOrder.commune,
-                    validateImmediately: true,
-                  },
-                ],
-              })
-            : await shipMutation.mutateAsync({
-                confirmee: true,
-                items: [
-                  {
-                    orderId: matchedOrder.id,
-                    stopdesk: matchedOrder.delivery === "office",
-                    commune: matchedOrder.commune,
-                    codeStopdesk: undefined,
-                    refArticle: undefined,
-                  },
-                ],
-              });
+          const zrExistingShip = zrexpressStatusQuery.data?.shipments?.[matchedOrder.id];
+          const isZr = matchedOrder.carrier === "zrexpress" || Boolean(zrExistingShip);
+          let finalTracking = "";
 
-          const res = results[0];
-          if (!res || !res.ok) {
-            throw new Error(
-              res?.error || `Erreur de création du colis ${isZr ? "ZR Express" : "E-com Delivery"}`
-            );
+          if (isZr && zrExistingShip && (zrExistingShip.tracking || zrExistingShip.parcelId)) {
+            const valRes = await zrValidateMutation.mutateAsync({
+              tracking: zrExistingShip.tracking || zrExistingShip.parcelId || matchedOrder.id,
+            });
+            finalTracking = valRes.tracking || zrExistingShip.tracking || zrExistingShip.parcelId;
+          } else {
+            const results = isZr
+              ? await zrShipMutation.mutateAsync({
+                  confirmee: true,
+                  items: [
+                    {
+                      orderId: matchedOrder.id,
+                      deliveryMode: matchedOrder.delivery === "office" ? "office" : "home",
+                      commune: matchedOrder.commune,
+                      validateImmediately: true,
+                    },
+                  ],
+                })
+              : await shipMutation.mutateAsync({
+                  confirmee: true,
+                  items: [
+                    {
+                      orderId: matchedOrder.id,
+                      stopdesk: matchedOrder.delivery === "office",
+                      commune: matchedOrder.commune,
+                      codeStopdesk: undefined,
+                      refArticle: undefined,
+                    },
+                  ],
+                });
+
+            const res = results[0];
+            if (!res || !res.ok) {
+              throw new Error(
+                res?.error || `Erreur de création du colis ${isZr ? "ZR Express" : "E-com Delivery"}`
+              );
+            }
+            finalTracking = res.tracking || matchedOrder.id;
           }
 
           // Automatically decrement stock!
@@ -204,7 +216,7 @@ export function ParcelScannerModal({
           setLastScanned({
             success: true,
             order: matchedOrder,
-            tracking: res.tracking,
+            tracking: finalTracking,
             newStock: updatedProduct?.stock,
             productName: updatedProduct?.name || matchedOrder.product,
             qty,
@@ -212,7 +224,7 @@ export function ParcelScannerModal({
             at: new Date().toLocaleTimeString("fr-DZ"),
           });
 
-          notify(`🚀 ${matchedOrder.customer} expédié ! Tracking: ${res.tracking} · Stock ${updatedProduct?.stock ?? ""}`);
+          notify(`🚀 ${matchedOrder.customer} expédié ! Tracking: ${finalTracking} · Stock ${updatedProduct?.stock ?? ""}`);
           await utils.ecom.status.invalidate();
           await utils.zrexpress.status.invalidate();
           await utils.admin.orders.invalidate();

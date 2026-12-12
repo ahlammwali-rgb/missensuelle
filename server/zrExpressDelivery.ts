@@ -1078,6 +1078,40 @@ export async function shipZrOrders(
       continue;
     }
 
+    const wantReady = input.validateImmediately ?? validateImmediately;
+    const existingShipment = state.shipments[order.id];
+    if (existingShipment && (existingShipment.parcelId || existingShipment.tracking)) {
+      if (existingShipment.readyToShip) {
+        results.push({
+          orderId: order.id,
+          ok: true,
+          parcelId: existingShipment.parcelId,
+          tracking: existingShipment.tracking,
+          readyToShip: true,
+        });
+        continue;
+      }
+      if (wantReady) {
+        try {
+          const validated = await validateZrOrder(order.id);
+          results.push({
+            orderId: order.id,
+            ok: true,
+            parcelId: validated.parcelId,
+            tracking: validated.tracking,
+            readyToShip: true,
+          });
+        } catch (err: unknown) {
+          results.push({
+            orderId: order.id,
+            ok: false,
+            error: err instanceof Error ? err.message : "Validation ZR Express échouée",
+          });
+        }
+        continue;
+      }
+    }
+
     try {
       const loc = normalizeOrderLocation(order.wilaya, order.commune || "");
       const wid = loc.wilayaId || wilayaIdFromName(order.wilaya, order.commune || "");
@@ -1341,6 +1375,83 @@ export async function shipZrOrders(
   return results;
 }
 
+const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveZrParcelByLookup(candidates: string[]): Promise<{
+  parcelId: string;
+  trackingNumber?: string;
+} | null> {
+  const cleanCandidates = Array.from(new Set(candidates.map(c => c.trim()).filter(Boolean)));
+  if (cleanCandidates.length === 0) return null;
+
+  for (const candidate of cleanCandidates) {
+    if (!UUID_LIKE_RE.test(candidate)) continue;
+    try {
+      const looked = await zrFetch<RawZrParcelNode>(
+        `/api/v1/parcels/${encodeURIComponent(candidate)}`,
+        { method: "GET", priority: "critical" }
+      );
+      if (looked?.id) {
+        return {
+          parcelId: String(looked.id).trim(),
+          trackingNumber: looked.trackingNumber ? String(looked.trackingNumber).trim() : undefined,
+        };
+      }
+    } catch {}
+  }
+
+  const candidateSet = new Set(cleanCandidates.map(c => c.toUpperCase()));
+  let useOrderBy = true;
+  for (let page = 1; page <= 10; page++) {
+    let searchRes: { items?: RawZrParcelNode[]; hasNext?: boolean };
+    try {
+      searchRes = await zrFetch<{ items?: RawZrParcelNode[]; hasNext?: boolean }>(
+        "/api/v1/parcels/search",
+        {
+          method: "POST",
+          body: useOrderBy
+            ? { pageNumber: page, pageSize: 100, orderBy: ["updatedAt desc"] }
+            : { pageNumber: page, pageSize: 100 },
+          priority: "critical",
+        }
+      );
+    } catch (err) {
+      if (useOrderBy && err instanceof ZrApiError && err.status === 400) {
+        useOrderBy = false;
+        searchRes = await zrFetch<{ items?: RawZrParcelNode[]; hasNext?: boolean }>(
+          "/api/v1/parcels/search",
+          {
+            method: "POST",
+            body: { pageNumber: page, pageSize: 100 },
+            priority: "critical",
+          }
+        );
+      } else {
+        break;
+      }
+    }
+
+    const items = Array.isArray(searchRes?.items) ? searchRes.items : [];
+    for (const node of items) {
+      const id = String(node.id || "").trim();
+      const trk = String(node.trackingNumber || "").trim();
+      const ext = String(node.externalId || "").trim();
+      if (
+        (id && candidateSet.has(id.toUpperCase())) ||
+        (trk && candidateSet.has(trk.toUpperCase())) ||
+        (ext && candidateSet.has(ext.toUpperCase()))
+      ) {
+        if (id) {
+          return { parcelId: id, trackingNumber: trk || undefined };
+        }
+      }
+    }
+    if (searchRes?.hasNext !== true || items.length < 100) break;
+  }
+
+  return null;
+}
+
 export async function validateZrOrder(orderIdOrTracking: string) {
   await loadState();
   if (!state.tenantId || !state.apiKey) {
@@ -1359,18 +1470,20 @@ export async function validateZrOrder(orderIdOrTracking: string) {
     }
   }
 
-  let parcelId = shipment?.parcelId || "";
-  let trackingNumber = shipment?.tracking || orderIdOrTracking;
+  let parcelId = (shipment?.parcelId || "").trim();
+  let trackingNumber = (shipment?.tracking || orderIdOrTracking).trim();
 
-  if (!parcelId) {
-    try {
-      const looked = await zrFetch<RawZrParcelNode>(
-        `/api/v1/parcels/${encodeURIComponent(orderIdOrTracking)}`,
-        { method: "GET", priority: "critical" }
-      );
-      if (looked?.id) parcelId = String(looked.id);
-      if (looked?.trackingNumber) trackingNumber = String(looked.trackingNumber);
-    } catch {}
+  if (!parcelId || !UUID_LIKE_RE.test(parcelId)) {
+    const resolved = await resolveZrParcelByLookup([
+      parcelId,
+      trackingNumber,
+      matchedOrderId,
+      orderIdOrTracking,
+    ]);
+    if (resolved?.parcelId) {
+      parcelId = resolved.parcelId;
+      if (resolved.trackingNumber) trackingNumber = resolved.trackingNumber;
+    }
   }
 
   if (!parcelId) {
