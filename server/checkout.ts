@@ -33,6 +33,11 @@ import {
   type UpdateOrderDetailsInput,
   type UpdateOrderStatusWithMetaInput,
 } from "../shared/checkout";
+import {
+  deduplicateAbandonedCheckouts,
+  getAbandonedClientKey,
+  normalizeClientPhoneKey,
+} from "../shared/abandoned-dedup";
 import { getDb } from "./db";
 import { computeConfiguredShippingFee } from "./shippingRatesService";
 import { importGoogleSheetToOrders, pushOrderToGoogleSheet } from "./googleSheet";
@@ -1302,6 +1307,90 @@ function normalizePhone(phone: string) {
   return phone.replace(/[ .()\-]/g, "");
 }
 
+const ABANDONED_REAL_ORDER_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
+function mergeDraftPayloads(incoming: CheckoutPayload, existing?: CheckoutPayload | null): CheckoutPayload {
+  if (!existing) return incoming;
+  return {
+    ...incoming,
+    customer: incoming.customer?.trim() ? incoming.customer : existing.customer,
+    wilaya: incoming.wilaya?.trim() ? incoming.wilaya : existing.wilaya,
+    commune: incoming.commune?.trim() ? incoming.commune : existing.commune,
+    address: incoming.address?.trim() ? incoming.address : existing.address,
+    note: incoming.note?.trim() ? incoming.note : existing.note,
+    storeId: incoming.storeId || existing.storeId,
+    storeSlug: incoming.storeSlug || existing.storeSlug,
+    items: incoming.items?.length ? incoming.items : existing.items,
+  };
+}
+
+function findDuplicateMemoryDraftByClient(
+  payload: CheckoutPayload,
+  excludeSessionId?: number
+): MemorySession | undefined {
+  const clientKey = getAbandonedClientKey({
+    phone: payload.phone,
+    customer: payload.customer,
+    wilaya: payload.wilaya,
+  });
+  if (!clientKey || !clientKey.startsWith("phone:")) return undefined;
+  let newest: MemorySession | undefined;
+  for (const session of memorySessions.values()) {
+    if (session.state !== "draft" || !session.payload) continue;
+    if (excludeSessionId && session.id === excludeSessionId) continue;
+    if (getAbandonedClientKey(session.payload) === clientKey) {
+      if (!newest || session.updatedAt.getTime() > newest.updatedAt.getTime()) {
+        newest = session;
+      }
+    }
+  }
+  return newest;
+}
+
+function discardDuplicateMemoryDraftsForPhone(phone: string, excludeSessionId?: number): number {
+  const phoneKey = normalizeClientPhoneKey(phone);
+  if (!phoneKey) return 0;
+  let removed = 0;
+  const now = new Date();
+  for (const session of memorySessions.values()) {
+    if (session.state !== "draft" || !session.payload) continue;
+    if (excludeSessionId && session.id === excludeSessionId) continue;
+    if (normalizeClientPhoneKey(session.payload.phone) === phoneKey) {
+      session.state = "discarded";
+      session.updatedAt = now;
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+async function discardDuplicateDbDraftsForPhone(
+  dbLike: Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "update">,
+  phone: string,
+  excludeSessionId?: number
+): Promise<number> {
+  const phoneKey = normalizeClientPhoneKey(phone);
+  if (!phoneKey) return 0;
+  const drafts = await dbLike
+    .select()
+    .from(storeCheckoutSessions)
+    .where(eq(storeCheckoutSessions.state, "draft"));
+  const duplicateIds: number[] = [];
+  for (const draft of drafts) {
+    if (excludeSessionId && draft.id === excludeSessionId) continue;
+    const parsed = draft.payload ? checkoutPayloadSchema.safeParse(draft.payload) : null;
+    if (parsed?.success && normalizeClientPhoneKey(parsed.data.phone) === phoneKey) {
+      duplicateIds.push(draft.id);
+    }
+  }
+  if (duplicateIds.length === 0) return 0;
+  await dbLike
+    .update(storeCheckoutSessions)
+    .set({ state: "discarded", updatedAt: new Date() })
+    .where(inArray(storeCheckoutSessions.id, duplicateIds));
+  return duplicateIds.length;
+}
+
 /** Shared payload validation used by both tRPC and the three HTTP handlers. */
 export function validateFullCheckoutPayload(input: unknown): CheckoutPayload {
   const payload = parsePayload(input);
@@ -1438,12 +1527,27 @@ export async function saveCheckoutDraft(input: SaveDraftInput): Promise<{ sessio
         current.consentedAt = null;
       }
       if (current.state !== "draft" || revision <= current.revision) return { sessionId: current.id, accepted: false };
-      current.payload = payload;
+      current.payload = mergeDraftPayloads(payload, current.payload);
       current.revision = revision;
       current.consentedAt = current.consentedAt ?? now;
       current.updatedAt = now;
+      discardDuplicateMemoryDraftsForPhone(current.payload.phone, current.id);
       saveStore();
       return { sessionId: current.id, accepted: true };
+    }
+    const existingByClient = findDuplicateMemoryDraftByClient(payload);
+    if (existingByClient) {
+      const merged = mergeDraftPayloads(payload, existingByClient.payload);
+      memorySessions.delete(existingByClient.tokenHash);
+      existingByClient.tokenHash = hash;
+      existingByClient.payload = merged;
+      existingByClient.revision = revision;
+      existingByClient.consentedAt = existingByClient.consentedAt ?? now;
+      existingByClient.updatedAt = now;
+      memorySessions.set(hash, existingByClient);
+      discardDuplicateMemoryDraftsForPhone(merged.phone, existingByClient.id);
+      saveStore();
+      return { sessionId: existingByClient.id, accepted: true };
     }
     const created: MemorySession = {
       id: nextMemorySessionId++,
@@ -1466,13 +1570,37 @@ export async function saveCheckoutDraft(input: SaveDraftInput): Promise<{ sessio
     const current = locked[0];
     if (current) {
       if (current.state !== "draft" || revision <= current.revision) return { sessionId: current.id, accepted: false };
+      const existingParsed = current.payload ? checkoutPayloadSchema.safeParse(current.payload) : null;
+      const merged = mergeDraftPayloads(payload, existingParsed?.success ? existingParsed.data : null);
       await tx.update(storeCheckoutSessions).set({
-        payload,
+        payload: merged,
         revision,
         consentedAt: current.consentedAt ?? new Date(),
         updatedAt: new Date(),
       }).where(eq(storeCheckoutSessions.id, current.id));
+      await discardDuplicateDbDraftsForPhone(tx, merged.phone, current.id);
       return { sessionId: current.id, accepted: true };
+    }
+    const clientPhoneKey = normalizeClientPhoneKey(payload.phone);
+    if (clientPhoneKey) {
+      const allDrafts = await tx.select().from(storeCheckoutSessions).where(eq(storeCheckoutSessions.state, "draft")).orderBy(desc(storeCheckoutSessions.updatedAt));
+      const matchedDraft = allDrafts.find(row => {
+        const p = row.payload ? checkoutPayloadSchema.safeParse(row.payload) : null;
+        return p?.success && normalizeClientPhoneKey(p.data.phone) === clientPhoneKey;
+      });
+      if (matchedDraft) {
+        const matchedParsed = checkoutPayloadSchema.safeParse(matchedDraft.payload);
+        const merged = mergeDraftPayloads(payload, matchedParsed.success ? matchedParsed.data : null);
+        await tx.update(storeCheckoutSessions).set({
+          tokenHash: hash,
+          payload: merged,
+          revision,
+          consentedAt: matchedDraft.consentedAt ?? new Date(),
+          updatedAt: new Date(),
+        }).where(eq(storeCheckoutSessions.id, matchedDraft.id));
+        await discardDuplicateDbDraftsForPhone(tx, merged.phone, matchedDraft.id);
+        return { sessionId: matchedDraft.id, accepted: true };
+      }
     }
     const result = await tx.insert(storeCheckoutSessions).values({
       tokenHash: hash,
@@ -1645,6 +1773,7 @@ export async function submitCheckoutOrder(
     memoryOrders.unshift(createdOrder);
     applyAutoDispatchIfEnabled(createdOrder);
     ordersNeedDedup = true;
+    discardDuplicateMemoryDraftsForPhone(payload.phone, current?.id);
     if (current) {
       current.state = "submitted";
       current.payload = payload;
@@ -1744,6 +1873,7 @@ export async function submitCheckoutOrder(
         consentedAt: new Date(),
       });
     }
+    await discardDuplicateDbDraftsForPhone(tx, payload.phone, current?.id);
     if (getNotificationPreferences().notifyNewOrder) {
       void sendAdminPushNotification({
         title: "🛍️ Nouvelle Commande Reçue ! 💰",
@@ -1940,6 +2070,7 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
     session.state = "submitted";
     session.orderId = orderId;
     session.updatedAt = now;
+    discardDuplicateMemoryDraftsForPhone(payload.phone, session.id);
     saveStore();
     return { orderNumber: number, total };
   }
@@ -1975,6 +2106,7 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
     })));
     await tx.update(storeCheckoutSessions).set({ state: "submitted", orderId, updatedAt: new Date() })
       .where(eq(storeCheckoutSessions.id, session.id));
+    await discardDuplicateDbDraftsForPhone(tx, payload.phone, session.id);
     return { orderNumber: number, total };
   });
 }
@@ -1988,8 +2120,25 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
   if (!db) {
     await loadStore();
     const now = Date.now();
-    return Array.from(memorySessions.values())
-      .filter(session => session.state === "draft" && session.payload && hasPhone(session.payload.phone))
+    const recentOrderByPhone = new Map<string, number>();
+    for (const order of memoryOrders) {
+      if (order.status === "annulee" || order.archived) continue;
+      const phoneKey = normalizeClientPhoneKey(order.phone);
+      if (!phoneKey) continue;
+      const ts = new Date(order.createdAt).getTime();
+      if (!Number.isFinite(ts) || now - ts > ABANDONED_REAL_ORDER_LOOKBACK_MS) continue;
+      const prev = recentOrderByPhone.get(phoneKey) ?? 0;
+      if (ts > prev) recentOrderByPhone.set(phoneKey, ts);
+    }
+
+    const mapped = Array.from(memorySessions.values())
+      .filter(session => {
+        if (session.state !== "draft" || !session.payload || !hasPhone(session.payload.phone)) return false;
+        const phoneKey = normalizeClientPhoneKey(session.payload.phone);
+        const orderTs = phoneKey ? recentOrderByPhone.get(phoneKey) : undefined;
+        if (orderTs && orderTs >= session.createdAt.getTime() - 15 * 60 * 1000) return false;
+        return true;
+      })
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
       .map(session => {
         const payload = session.payload!;
@@ -2027,17 +2176,37 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
           recoveryStatus: session.recoveryStatus,
         } satisfies AbandonedCheckout;
       });
+    return deduplicateAbandonedCheckouts(mapped);
   }
   const sessions = await db.select().from(storeCheckoutSessions)
     .where(eq(storeCheckoutSessions.state, "draft")).orderBy(desc(storeCheckoutSessions.updatedAt));
   if (!sessions.length) return [];
-  const catalog = await db.select().from(storeProducts).where(eq(storeProducts.isActive, 1));
+  const [catalog, recentOrders] = await Promise.all([
+    db.select().from(storeProducts).where(eq(storeProducts.isActive, 1)),
+    db.select({ phone: storeOrders.phone, status: storeOrders.status, createdAt: storeOrders.createdAt })
+      .from(storeOrders)
+      .orderBy(desc(storeOrders.createdAt))
+      .limit(500),
+  ]);
   const bySlug = new Map(catalog.map(product => [product.slug, product]));
   const now = Date.now();
-  return sessions.flatMap(session => {
+  const recentOrderByPhone = new Map<string, number>();
+  for (const order of recentOrders) {
+    if (order.status === "annulee") continue;
+    const phoneKey = normalizeClientPhoneKey(order.phone);
+    if (!phoneKey) continue;
+    const ts = new Date(order.createdAt).getTime();
+    if (!Number.isFinite(ts) || now - ts > ABANDONED_REAL_ORDER_LOOKBACK_MS) continue;
+    const prev = recentOrderByPhone.get(phoneKey) ?? 0;
+    if (ts > prev) recentOrderByPhone.set(phoneKey, ts);
+  }
+  const mapped = sessions.flatMap(session => {
     const parsed = session.payload ? checkoutPayloadSchema.safeParse(session.payload) : null;
     if (!parsed?.success || !hasPhone(parsed.data.phone)) return [];
     const payload = parsed.data;
+    const phoneKey = normalizeClientPhoneKey(payload.phone);
+    const orderTs = phoneKey ? recentOrderByPhone.get(phoneKey) : undefined;
+    if (orderTs && orderTs >= new Date(session.createdAt).getTime() - 15 * 60 * 1000) return [];
     const rows = payload.items.map(item => {
       const canonical = getCanonicalProduct(item.productId);
       const product = bySlug.get(canonical?.slug ?? item.productId);
@@ -2073,6 +2242,7 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
       recoveryStatus: session.recoveryStatus,
     } satisfies AbandonedCheckout];
   });
+  return deduplicateAbandonedCheckouts(mapped);
 }
 
 export async function updateAbandonedCheckout(id: number, recoveryStatus: AbandonedCheckout["recoveryStatus"]) {

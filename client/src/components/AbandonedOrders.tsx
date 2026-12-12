@@ -4,6 +4,7 @@ import { ArrowRightCircle, Check, Clipboard, Eye, Filter, Phone, RefreshCw, Sear
 import { formatDZD } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
 import type { AbandonedCheckout } from "@shared/checkout";
+import { deduplicateAbandonedCheckouts } from "@shared/abandoned-dedup";
 
 type RecoveryFilter = "all" | AbandonedCheckout["recoveryStatus"];
 type ActivityFilter = "all" | AbandonedCheckout["activity"];
@@ -114,13 +115,20 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
     deleteAllMutation.mutate();
   };
 
+  const uniqueItems = useMemo(() => deduplicateAbandonedCheckouts(items), [items]);
+  const dedupedCount = Math.max(0, items.length - uniqueItems.length);
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return items.filter(item => {
-      const matchesQuery = !needle || `${item.id} ${item.phone}`.toLowerCase().includes(needle);
+    return uniqueItems.filter(item => {
+      const matchesQuery =
+        !needle ||
+        `${item.id} ${item.phone} ${item.customer} ${item.wilaya} ${item.commune} ${item.product}`
+          .toLowerCase()
+          .includes(needle);
       return matchesQuery && (recovery === "all" || item.recoveryStatus === recovery) && (activity === "all" || item.activity === activity);
     });
-  }, [items, query, recovery, activity]);
+  }, [uniqueItems, query, recovery, activity]);
 
   const notify = (message: string) => {
     setFeedback(message);
@@ -146,7 +154,16 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
   return (
     <section className="abandoned-admin-section">
       <div className="abandoned-admin-head">
-        <div><span className="eyebrow">Récupération COD</span><h2>Commandes abandonnées <span className="count-bubble">{items.length}</span></h2><p>Les brouillons enregistrés côté serveur apparaissent immédiatement, avec leur activité réelle.</p></div>
+        <div>
+          <span className="eyebrow">Récupération COD · Anti-doublon client actif</span>
+          <h2>
+            Commandes abandonnées <span className="count-bubble">{uniqueItems.length}</span>
+          </h2>
+          <p>
+            Un seul brouillon actif par client (téléphone normalisé), automatiquement nettoyé si la cliente finalise sa commande
+            {dedupedCount > 0 ? ` · ${dedupedCount} doublon(s) fusionné(s)` : ""}.
+          </p>
+        </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           {items.length > 0 && (
             <button
@@ -166,7 +183,7 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
       {isError && <div className="admin-data-error" role="alert"><strong>Les abandons n’ont pas pu être chargés.</strong><button type="button" className="button button-light" onClick={onRetry}>Réessayer</button></div>}
       {feedback && <p className="abandoned-feedback" role="status">{feedback}</p>}
       <div className="abandoned-controls">
-        <label className="admin-search"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="ID ou numéro de téléphone" /></label>
+        <label className="admin-search"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="ID, nom, téléphone, wilaya ou produit" /></label>
         <label className="period-select"><Filter size={15} /><select value={recovery} onChange={event => setRecovery(event.target.value as RecoveryFilter)}><option value="all">Tous les suivis</option><option value="new">Nouveaux</option><option value="called">Contactés</option><option value="ignored">Ignorés</option></select></label>
         <label className="period-select"><select value={activity} onChange={event => setActivity(event.target.value as ActivityFilter)}><option value="all">Toute activité</option><option value="in_progress">En cours</option><option value="abandoned">Abandonné (&gt;10 min)</option></select></label>
       </div>
@@ -181,7 +198,7 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
           <div data-label="Activité"><span className={`abandoned-activity abandoned-activity-${item.activity}`}>{activityLabels[item.activity]}</span><span className={`abandoned-status abandoned-status-${item.recoveryStatus}`}>{recoveryLabels[item.recoveryStatus]}</span></div>
           <div className="abandoned-row-actions"><button type="button" className="icon-button" title={isFullDzPhone(item.phone) ? "Appeler" : "Numéro incomplet"} aria-label={isFullDzPhone(item.phone) ? `Appeler ${display(item.customer)}` : "Appel indisponible : numéro incomplet"} disabled={!isFullDzPhone(item.phone)} onClick={() => void call(item.phone)}><Phone size={15} /></button><button type="button" className="icon-button abandoned-transfer" title="Transférer aux commandes" aria-label={`Transférer le brouillon ${item.id} aux commandes`} disabled={convert.isPending} onClick={() => transfer(item)}><ArrowRightCircle size={15} /></button><button type="button" className="icon-button" style={{ color: "#ef4444" }} title="Supprimer ce brouillon" aria-label={`Supprimer le brouillon ${item.id}`} disabled={deleteMutation.isPending} onClick={() => removeAbandoned(item)}><Trash2 size={15} /></button><button type="button" className="row-more" aria-label={`Voir le détail du brouillon ${item.id}`} onClick={() => setSelected(item)}><Eye size={15} /></button></div>
         </article>)}
-        {!isLoading && !isError && !filtered.length && <div className="abandoned-empty"><strong>{items.length ? "Aucun brouillon pour ces filtres" : "Aucun brouillon enregistré"}</strong><p>{items.length ? "Modifie la recherche ou les filtres de suivi." : "Les informations de formulaire enregistrées avec consentement apparaîtront ici."}</p></div>}
+        {!isLoading && !isError && !filtered.length && <div className="abandoned-empty"><strong>{uniqueItems.length ? "Aucun brouillon pour ces filtres" : "Aucun brouillon enregistré"}</strong><p>{uniqueItems.length ? "Modifie la recherche ou les filtres de suivi." : "Les informations de formulaire enregistrées avec consentement apparaîtront ici."}</p></div>}
       </div>
       {selected && <AbandonedDetails item={selected} onClose={() => setSelected(null)} onCall={call} onDelete={() => removeAbandoned(selected)} onCopy={async () => { const copied = await copyText(`${selected.id} · ${display(selected.customer)} · ${display(selected.phone)}`); notify(copied ? "Détails copiés" : "Copie indisponible dans ce navigateur."); }} onUpdate={status => update(selected, status)} onTransfer={() => transfer(selected)} pending={updateStatus.isPending || convert.isPending || deleteMutation.isPending} />}
     </section>
