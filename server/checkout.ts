@@ -40,7 +40,7 @@ import {
 } from "../shared/abandoned-dedup";
 import { getDb } from "./db";
 import { computeConfiguredShippingFee } from "./shippingRatesService";
-import { importGoogleSheetToOrders, pushOrderToGoogleSheet } from "./googleSheet";
+import { getStoredSheetConfig, importGoogleSheetToOrders, pushOrderToGoogleSheet } from "./googleSheet";
 import { resolveOrderAttribution, sendMetaCapiPurchaseEvent } from "./metaCapi";
 import { normalizeOrderLocation } from "../shared/shipping";
 import {
@@ -988,25 +988,20 @@ let sheetAutoSyncTimer: NodeJS.Timeout | null = null;
 export function startGoogleSheetAutoSync(intervalMs = 45000) {
   if (sheetAutoSyncTimer) return;
   console.log(`[GoogleSheet] Background auto-sync started (every ${intervalMs / 1000}s)`);
-  setTimeout(() => {
+  const runTick = () => {
+    if (getStoredSheetConfig().autoSync === false) return;
     syncGoogleSheetOrders()
       .then(res => {
         if (res.added > 0) {
           console.log(`[GoogleSheet] Auto-sync imported ${res.added} orders`);
         }
       })
-      .catch(() => {});
-  }, 4000);
-
-  sheetAutoSyncTimer = setInterval(() => {
-    syncGoogleSheetOrders()
-      .then(res => {
-        if (res.added > 0) {
-          console.log(`[GoogleSheet] Auto-sync imported ${res.added} orders`);
-        }
-      })
-      .catch(() => {});
-  }, intervalMs);
+      .catch(err => {
+        console.warn("[GoogleSheet] Auto-sync error:", err instanceof Error ? err.message : err);
+      });
+  };
+  setTimeout(runTick, 4000);
+  sheetAutoSyncTimer = setInterval(runTick, intervalMs);
 }
 
 let postponedReminderTimer: NodeJS.Timeout | null = null;

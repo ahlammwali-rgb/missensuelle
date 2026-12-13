@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { CheckoutOrder } from "../shared/checkout";
 import { normalizeOrderLocation } from "../shared/shipping";
 import { getDb } from "./db";
@@ -8,23 +10,58 @@ export type GoogleSheetConfig = {
   webhookUrl?: string;
   autoSync?: boolean;
   lastSyncAt?: string;
+  lastError?: string | null;
 };
 
 const DEFAULT_SHEET_URL =
   "https://docs.google.com/spreadsheets/d/1hgk4KXFcJNwS9Nr9AV9NwEHXbtu2lfzUrhIESyPdWlU/edit?usp=sharing";
+
+const SHEET_CONFIG_PATH = path.join(process.cwd(), ".data", "google-sheet-config.json");
+let sheetConfigLoaded = false;
 
 let sheetConfig: GoogleSheetConfig = {
   url: DEFAULT_SHEET_URL,
   webhookUrl: "",
   autoSync: true,
   lastSyncAt: undefined,
+  lastError: null,
 };
 
+function loadSheetConfigOnce() {
+  if (sheetConfigLoaded) return;
+  sheetConfigLoaded = true;
+  try {
+    if (!fs.existsSync(SHEET_CONFIG_PATH)) return;
+    const raw = fs.readFileSync(SHEET_CONFIG_PATH, "utf8");
+    const parsed = JSON.parse(raw) as Partial<GoogleSheetConfig> | null;
+    if (parsed && typeof parsed === "object") {
+      sheetConfig = {
+        ...sheetConfig,
+        ...(typeof parsed.url === "string" && parsed.url.trim() ? { url: parsed.url.trim() } : {}),
+        ...(typeof parsed.webhookUrl === "string" ? { webhookUrl: parsed.webhookUrl } : {}),
+        ...(typeof parsed.autoSync === "boolean" ? { autoSync: parsed.autoSync } : {}),
+        ...(typeof parsed.lastSyncAt === "string" ? { lastSyncAt: parsed.lastSyncAt } : {}),
+        ...(parsed.lastError !== undefined ? { lastError: parsed.lastError } : {}),
+      };
+    }
+  } catch {}
+}
+
+function persistSheetConfig() {
+  try {
+    const dir = path.dirname(SHEET_CONFIG_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(SHEET_CONFIG_PATH, JSON.stringify(sheetConfig, null, 2), "utf8");
+  } catch {}
+}
+
 export function getStoredSheetConfig(): GoogleSheetConfig {
+  loadSheetConfigOnce();
   return { ...sheetConfig };
 }
 
 export function setStoredSheetConfig(newConfig: Partial<GoogleSheetConfig>) {
+  loadSheetConfigOnce();
   if (newConfig.url && newConfig.url !== sheetConfig.url) {
     sheetRowsCache = null;
   }
@@ -32,12 +69,18 @@ export function setStoredSheetConfig(newConfig: Partial<GoogleSheetConfig>) {
     ...sheetConfig,
     ...newConfig,
   };
-  return sheetConfig;
+  persistSheetConfig();
+  return { ...sheetConfig };
 }
 
 export function extractSpreadsheetId(url: string): string | null {
   const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   return match ? match[1] : null;
+}
+
+export function extractSpreadsheetGid(url: string): string {
+  const match = url.match(/[?&#]gid=(\d+)/);
+  return match ? match[1] : "0";
 }
 
 /** Parses standard CSV taking quotes and commas into account */
@@ -94,10 +137,13 @@ const SHEET_CACHE_TTL_MS = 45 * 1000;
 let sheetRowsCache: { url: string; at: number; rows: string[][] } | null = null;
 const inFlightSheetFetches = new Map<string, Promise<string[][]>>();
 
-export async function fetchSheetRows(sheetUrl = sheetConfig.url, force = false): Promise<string[][]> {
-  const id = extractSpreadsheetId(sheetUrl);
+export async function fetchSheetRows(sheetUrl?: string, force = false): Promise<string[][]> {
+  loadSheetConfigOnce();
+  const targetUrl = sheetUrl || sheetConfig.url;
+  const id = extractSpreadsheetId(targetUrl);
   if (!id) throw new Error("Lien Google Sheet invalide (ID introuvable)");
-  const csvUrl = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=0`;
+  const gid = extractSpreadsheetGid(targetUrl);
+  const csvUrl = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
 
   if (!force && sheetRowsCache && sheetRowsCache.url === csvUrl && Date.now() - sheetRowsCache.at < SHEET_CACHE_TTL_MS) {
     return sheetRowsCache.rows;
@@ -134,11 +180,23 @@ export async function importGoogleSheetToOrders(
   memoryOrders: CheckoutOrder[],
   saveStore: () => void,
   getNextOrderId: () => number,
-  sheetUrl = sheetConfig.url,
+  sheetUrl?: string,
   force = false
 ): Promise<{ added: number; totalRows: number; skipped: number }> {
-  const rows = await fetchSheetRows(sheetUrl, force);
+  loadSheetConfigOnce();
+  const targetUrl = sheetUrl || sheetConfig.url;
+  let rows: string[][];
+  try {
+    rows = await fetchSheetRows(targetUrl, force);
+    sheetConfig.lastError = null;
+  } catch (err) {
+    sheetConfig.lastError = err instanceof Error ? err.message : "Erreur Google Sheet";
+    persistSheetConfig();
+    throw err;
+  }
   if (rows.length < 2) {
+    sheetConfig.lastSyncAt = new Date().toISOString();
+    persistSheetConfig();
     return { added: 0, totalRows: rows.length, skipped: 0 };
   }
 
@@ -151,10 +209,21 @@ export async function importGoogleSheetToOrders(
   const idxWil = header.findIndex(h => h.includes("wilaya"));
   const idxCom = header.findIndex(h => h.includes("comun") || h.includes("commune"));
   const idxPrix = header.findIndex(h => h.includes("prix") || h.includes("total"));
-  const idxLeadId = header.findIndex(h => h.includes("tiktok lead id") || h.includes("lead id") || h.includes("utm"));
+  const idxLeadExact = header.findIndex(h => h.includes("tiktok lead id") || h.includes("lead id"));
+  const idxUtm = header.findIndex(h => h.includes("utm"));
+  const idxLeadId = idxLeadExact >= 0 ? idxLeadExact : idxUtm;
 
   const existingOrderIds = new Set(memoryOrders.map(o => o.id));
-  const existingPhones = new Set(memoryOrders.map(o => cleanPhone(o.phone)));
+  const nowMs = Date.now();
+  const RECENT_DEDUP_MS = 48 * 60 * 60 * 1000;
+  const recentPhoneProducts = new Set(
+    memoryOrders
+      .filter(o => {
+        const ts = new Date(o.createdAt).getTime();
+        return Number.isFinite(ts) && nowMs - ts <= RECENT_DEDUP_MS;
+      })
+      .map(o => `${cleanPhone(o.phone)}:${o.productId || ""}`)
+  );
 
     // Clean up any previously imported orders that had size: "L" or default 7500 DA mistakenly set
   for (const o of memoryOrders) {
@@ -182,7 +251,7 @@ export async function importGoogleSheetToOrders(
     const leadId = idxLeadId >= 0 ? row[idxLeadId] : "";
     const orderId = leadId ? `MS-TT-${leadId.slice(-10)}` : `MS-GS-${i}-${phone.slice(-4)}`;
 
-    if (existingOrderIds.has(orderId) || existingPhones.has(phone)) {
+    if (existingOrderIds.has(orderId)) {
       skipped++;
       continue;
     }
@@ -247,6 +316,12 @@ export async function importGoogleSheetToOrders(
       if (!idxProd || !row[idxProd]) product = "Ensemble Sport Chic";
     }
 
+    const dedupKey = `${phone}:${productId}`;
+    if (recentPhoneProducts.has(dedupKey)) {
+      skipped++;
+      continue;
+    }
+
     const newOrder: CheckoutOrder = {
       dbId: getNextOrderId(),
       id: orderId,
@@ -269,7 +344,7 @@ export async function importGoogleSheetToOrders(
 
     memoryOrders.unshift(newOrder);
     existingOrderIds.add(orderId);
-    existingPhones.add(phone);
+    recentPhoneProducts.add(dedupKey);
     added++;
   }
 
@@ -278,6 +353,8 @@ export async function importGoogleSheetToOrders(
   }
 
   sheetConfig.lastSyncAt = new Date().toISOString();
+  sheetConfig.lastError = null;
+  persistSheetConfig();
   return { added, totalRows: rows.length - 1, skipped };
 }
 
