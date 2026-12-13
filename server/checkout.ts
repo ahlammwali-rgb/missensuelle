@@ -1943,7 +1943,18 @@ export async function listCheckoutOrders(): Promise<CheckoutOrder[]> {
       if (dedup.removed > 0) saveStore();
       ordersNeedDedup = false;
     }
-    return [...memoryOrders];
+    const trackingByOrderId = new Map<number, CheckoutPayload["tracking"]>();
+    for (const s of memorySessions.values()) {
+      if (s.orderId && s.payload?.tracking) {
+        trackingByOrderId.set(s.orderId, s.payload.tracking);
+      }
+    }
+    return memoryOrders.map(o => {
+      if (o.attribution) return o;
+      const trk = trackingByOrderId.get(o.dbId);
+      if (!trk) return o;
+      return { ...o, attribution: resolveOrderAttribution(trk) };
+    });
   }
   const orders = await db.select().from(storeOrders).orderBy(desc(storeOrders.createdAt));
   if (!orders.length) return [];
@@ -1987,6 +1998,7 @@ export async function listCheckoutOrders(): Promise<CheckoutOrder[]> {
       deliveredNotified: mem?.deliveredNotified,
       carrier: mem?.carrier,
       history: mem?.history,
+      attribution: mem?.attribution ?? (payload?.tracking ? resolveOrderAttribution(payload.tracking) : undefined),
     };
   });
 }

@@ -128,6 +128,36 @@ export function captureBrowserAttribution(): StoredAttribution {
       changed = true;
     }
 
+    if (!stored.utmSource) {
+      const ref = (typeof document !== "undefined" ? document.referrer || "" : "").toLowerCase();
+      const ua = (typeof navigator !== "undefined" ? navigator.userAgent || "" : "").toLowerCase();
+      if (
+        ref.includes("facebook.com") ||
+        ref.includes("instagram.com") ||
+        ref.includes("fb.me") ||
+        ua.includes("fban") ||
+        ua.includes("fbav") ||
+        ua.includes("instagram")
+      ) {
+        stored.utmSource = "facebook";
+        stored.capturedAt = now;
+        changed = true;
+      } else if (
+        ref.includes("tiktok.com") ||
+        ua.includes("tiktok") ||
+        ua.includes("bytedance") ||
+        ua.includes("musical_ly")
+      ) {
+        stored.utmSource = "tiktok";
+        stored.capturedAt = now;
+        changed = true;
+      } else if (sp.get("gclid") || ref.includes("google.")) {
+        stored.utmSource = "google";
+        stored.capturedAt = now;
+        changed = true;
+      }
+    }
+
     const cookieFbc = readCookie("_fbc");
     if (cookieFbc && cookieFbc !== stored.fbc) {
       stored.fbc = cookieFbc;

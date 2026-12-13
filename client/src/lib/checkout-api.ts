@@ -36,10 +36,19 @@ function enrichCheckoutPayload(payload: CheckoutPayload): CheckoutPayload {
     ...(payload.storeId ? {} : storeCtx.id ? { storeId: storeCtx.id } : {}),
     ...(payload.storeSlug ? {} : storeCtx.slug ? { storeSlug: storeCtx.slug } : {}),
   };
-  if (withStore.tracking) return withStore;
+  const browserTracking = readBrowserTrackingContext() as Partial<NonNullable<CheckoutPayload["tracking"]>>;
+  const existingTracking = withStore.tracking;
   return {
     ...withStore,
-    tracking: readBrowserTrackingContext() as CheckoutPayload["tracking"],
+    tracking: {
+      fbc: existingTracking?.fbc || browserTracking.fbc || "",
+      fbp: existingTracking?.fbp || browserTracking.fbp || "",
+      fbclid: existingTracking?.fbclid || browserTracking.fbclid || "",
+      ttclid: existingTracking?.ttclid || browserTracking.ttclid || "",
+      utmSource: existingTracking?.utmSource || browserTracking.utmSource || "",
+      sourceUrl: existingTracking?.sourceUrl || browserTracking.sourceUrl || "",
+      eventId: existingTracking?.eventId || "",
+    },
   };
 }
 
