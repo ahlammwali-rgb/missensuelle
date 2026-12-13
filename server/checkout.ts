@@ -2064,6 +2064,7 @@ export async function convertAbandonedToOrder(id: number): Promise<{ orderNumber
       address: payload.address,
       note: [payload.note, "(transférée depuis commande abandonnée)"].filter(Boolean).join(" "),
       status: "nouvelle",
+      attribution: resolveOrderAttribution(payload.tracking),
     };
     applyAutoDispatchIfEnabled(convertedOrder);
     memoryOrders.unshift(convertedOrder);
@@ -2175,6 +2176,7 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
           delivery: payload.delivery,
           activity: now - session.updatedAt.getTime() >= TEN_MINUTES ? "abandoned" : "in_progress",
           recoveryStatus: session.recoveryStatus,
+          attribution: resolveOrderAttribution(payload.tracking),
         } satisfies AbandonedCheckout;
       });
     return deduplicateAbandonedCheckouts(mapped);
@@ -2241,6 +2243,7 @@ export async function listAbandonedCheckouts(): Promise<AbandonedCheckout[]> {
       delivery: payload.delivery,
       activity: now - new Date(session.updatedAt).getTime() >= TEN_MINUTES ? "abandoned" : "in_progress",
       recoveryStatus: session.recoveryStatus,
+      attribution: resolveOrderAttribution(payload.tracking),
     } satisfies AbandonedCheckout];
   });
   return deduplicateAbandonedCheckouts(mapped);

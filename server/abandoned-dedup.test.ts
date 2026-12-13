@@ -127,4 +127,52 @@ describe("abandoned orders client-info anti-duplicate rules", () => {
     );
     expect(matchesAfter).toHaveLength(0);
   });
+
+  it("exposes Meta and TikTok attribution channel on abandoned checkouts", async () => {
+    const suffix = String(Date.now()).slice(-6);
+    const metaPhone = `0559${suffix}`;
+    const tiktokPhone = `0669${suffix}`;
+
+    await saveCheckoutDraft({
+      token: randomUUID(),
+      revision: 1,
+      consent: true,
+      payload: {
+        source: "product",
+        customer: "Meta Client",
+        phone: metaPhone,
+        wilaya: "Alger",
+        commune: "Hydra",
+        address: "",
+        delivery: "home",
+        note: "",
+        items: [{ productId: "p-008", quantity: 1 }],
+        tracking: { fbclid: "IwAR123meta", utmSource: "facebook" },
+      },
+    });
+
+    await saveCheckoutDraft({
+      token: randomUUID(),
+      revision: 1,
+      consent: true,
+      payload: {
+        source: "product",
+        customer: "TikTok Client",
+        phone: tiktokPhone,
+        wilaya: "Oran",
+        commune: "Oran",
+        address: "",
+        delivery: "home",
+        note: "",
+        items: [{ productId: "p-008", quantity: 1 }],
+        tracking: { ttclid: "tt123456", utmSource: "tiktok" },
+      },
+    });
+
+    const list = await listAbandonedCheckouts();
+    const metaItem = list.find(i => normalizeClientPhoneKey(i.phone) === metaPhone);
+    const tiktokItem = list.find(i => normalizeClientPhoneKey(i.phone) === tiktokPhone);
+    expect(metaItem?.attribution?.channel).toBe("facebook");
+    expect(tiktokItem?.attribution?.channel).toBe("tiktok");
+  });
 });

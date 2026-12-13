@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { CheckoutPayload, SaveDraftResult, SubmitOrderResult } from "@shared/checkout";
 import { discardCheckoutDraft, saveCheckoutDraft, submitCheckoutOrder } from "@/lib/checkout-api";
+import { readBrowserTrackingContext } from "@/lib/tracking";
 import type { CheckoutDraftStatus } from "./CheckoutDraftNotice";
 
 type CheckoutField = keyof Omit<CheckoutPayload, "source" | "items" | "tracking" | "storeId" | "storeSlug">;
@@ -116,6 +117,7 @@ export function useCheckoutDraft({ formRef, source, getItems, watchKey, aliases 
     const formData = new FormData(form);
     const field = (name: CheckoutField) => firstValue(formData, [...(aliases[name] ?? []), ...defaultAliases[name]]);
     const items = getItemsRef.current();
+    const rawTracking = readBrowserTrackingContext();
     return {
       source: optionsRef.current.source,
       customer: field("customer"),
@@ -126,6 +128,15 @@ export function useCheckoutDraft({ formRef, source, getItems, watchKey, aliases 
       note: field("note"),
       delivery: field("delivery") === "office" ? "office" : "home",
       items,
+      tracking: {
+        fbc: rawTracking.fbc || "",
+        fbp: rawTracking.fbp || "",
+        fbclid: rawTracking.fbclid || "",
+        ttclid: rawTracking.ttclid || "",
+        utmSource: rawTracking.utmSource || "",
+        sourceUrl: rawTracking.sourceUrl || "",
+        eventId: "",
+      },
     };
   }, [aliases, formRef]);
 

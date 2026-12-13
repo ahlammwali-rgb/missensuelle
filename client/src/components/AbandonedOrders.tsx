@@ -3,11 +3,19 @@ import { openTelDialer, saveAdminResumeState } from "@/lib/admin-resume";
 import { ArrowRightCircle, Check, Clipboard, Eye, Filter, Phone, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatDZD } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
-import type { AbandonedCheckout } from "@shared/checkout";
+import type { AbandonedCheckout, OrderAttributionChannel } from "@shared/checkout";
 import { deduplicateAbandonedCheckouts } from "@shared/abandoned-dedup";
 
 type RecoveryFilter = "all" | AbandonedCheckout["recoveryStatus"];
 type ActivityFilter = "all" | AbandonedCheckout["activity"];
+type SourceFilter = "all" | OrderAttributionChannel;
+
+const sourceLabels: Record<OrderAttributionChannel, string> = {
+  facebook: "Meta Ads",
+  tiktok: "TikTok Ads",
+  google: "Google",
+  direct: "Direct",
+};
 
 type Props = {
   items: AbandonedCheckout[];
@@ -66,6 +74,7 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
   const [query, setQuery] = useState("");
   const [recovery, setRecovery] = useState<RecoveryFilter>("all");
   const [activity, setActivity] = useState<ActivityFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [selected, setSelected] = useState<AbandonedCheckout | null>(null);
   const [feedback, setFeedback] = useState("");
   const updateStatus = trpc.admin.updateAbandoned.useMutation({
@@ -121,14 +130,21 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return uniqueItems.filter(item => {
+      const channel: OrderAttributionChannel = item.attribution?.channel || "direct";
+      const sourceText = channel === "facebook" ? "meta facebook fb ads" : channel === "tiktok" ? "tiktok ads" : channel;
       const matchesQuery =
         !needle ||
-        `${item.id} ${item.phone} ${item.customer} ${item.wilaya} ${item.commune} ${item.product}`
+        `${item.id} ${item.phone} ${item.customer} ${item.wilaya} ${item.commune} ${item.product} ${sourceText}`
           .toLowerCase()
           .includes(needle);
-      return matchesQuery && (recovery === "all" || item.recoveryStatus === recovery) && (activity === "all" || item.activity === activity);
+      return (
+        matchesQuery &&
+        (recovery === "all" || item.recoveryStatus === recovery) &&
+        (activity === "all" || item.activity === activity) &&
+        (sourceFilter === "all" || channel === sourceFilter)
+      );
     });
-  }, [uniqueItems, query, recovery, activity]);
+  }, [uniqueItems, query, recovery, activity, sourceFilter]);
 
   const notify = (message: string) => {
     setFeedback(message);
@@ -186,6 +202,7 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
         <label className="admin-search"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="ID, nom, téléphone, wilaya ou produit" /></label>
         <label className="period-select"><Filter size={15} /><select value={recovery} onChange={event => setRecovery(event.target.value as RecoveryFilter)}><option value="all">Tous les suivis</option><option value="new">Nouveaux</option><option value="called">Contactés</option><option value="ignored">Ignorés</option></select></label>
         <label className="period-select"><select value={activity} onChange={event => setActivity(event.target.value as ActivityFilter)}><option value="all">Toute activité</option><option value="in_progress">En cours</option><option value="abandoned">Abandonné (&gt;10 min)</option></select></label>
+        <label className="period-select"><select value={sourceFilter} onChange={event => setSourceFilter(event.target.value as SourceFilter)}><option value="all">Toutes sources</option><option value="facebook">Meta Ads</option><option value="tiktok">TikTok Ads</option><option value="google">Google</option><option value="direct">Direct</option></select></label>
       </div>
       <div className="abandoned-table" aria-live="polite">
         <div className="abandoned-table-head"><span>Session</span><span>Client</span><span>Article</span><span>Localisation</span><span>Activité</span><span /></div>
@@ -195,7 +212,13 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
           <div data-label="Client"><strong>{display(item.customer)}</strong><small>{display(item.phone)}</small></div>
           <div data-label="Article"><strong>{display(item.product)}</strong><small>Qté {item.quantity} · {display(item.color)} · {display(item.size)}</small></div>
           <div data-label="Localisation"><strong>{display(item.wilaya)}</strong><small>{display(item.commune)}</small></div>
-          <div data-label="Activité"><span className={`abandoned-activity abandoned-activity-${item.activity}`}>{activityLabels[item.activity]}</span><span className={`abandoned-status abandoned-status-${item.recoveryStatus}`}>{recoveryLabels[item.recoveryStatus]}</span></div>
+          <div data-label="Activité">
+            <span className={`abandoned-activity abandoned-activity-${item.activity}`}>{activityLabels[item.activity]}</span>
+            <span className={`abandoned-status abandoned-status-${item.recoveryStatus}`}>{recoveryLabels[item.recoveryStatus]}</span>
+            <span className={`aoc-chip aoc-chip-attr is-${item.attribution?.channel || "direct"}`} style={{ marginLeft: 4 }}>
+              <b>{sourceLabels[item.attribution?.channel || "direct"]}</b>
+            </span>
+          </div>
           <div className="abandoned-row-actions"><button type="button" className="icon-button" title={isFullDzPhone(item.phone) ? "Appeler" : "Numéro incomplet"} aria-label={isFullDzPhone(item.phone) ? `Appeler ${display(item.customer)}` : "Appel indisponible : numéro incomplet"} disabled={!isFullDzPhone(item.phone)} onClick={() => void call(item.phone)}><Phone size={15} /></button><button type="button" className="icon-button abandoned-transfer" title="Transférer aux commandes" aria-label={`Transférer le brouillon ${item.id} aux commandes`} disabled={convert.isPending} onClick={() => transfer(item)}><ArrowRightCircle size={15} /></button><button type="button" className="icon-button" style={{ color: "#ef4444" }} title="Supprimer ce brouillon" aria-label={`Supprimer le brouillon ${item.id}`} disabled={deleteMutation.isPending} onClick={() => removeAbandoned(item)}><Trash2 size={15} /></button><button type="button" className="row-more" aria-label={`Voir le détail du brouillon ${item.id}`} onClick={() => setSelected(item)}><Eye size={15} /></button></div>
         </article>)}
         {!isLoading && !isError && !filtered.length && <div className="abandoned-empty"><strong>{uniqueItems.length ? "Aucun brouillon pour ces filtres" : "Aucun brouillon enregistré"}</strong><p>{uniqueItems.length ? "Modifie la recherche ou les filtres de suivi." : "Les informations de formulaire enregistrées avec consentement apparaîtront ici."}</p></div>}
@@ -206,5 +229,5 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
 }
 
 function AbandonedDetails({ item, onClose, onCall, onDelete, onCopy, onUpdate, onTransfer, pending }: { item: AbandonedCheckout; onTransfer: () => void; onClose: () => void; onCall: (phone: string) => Promise<void>; onDelete: () => void; onCopy: () => Promise<void>; onUpdate: (status: AbandonedCheckout["recoveryStatus"]) => void; pending: boolean }) {
-  return <div className="modal-layer"><button className="modal-backdrop" onClick={onClose} aria-label="Fermer le détail" /><div className="order-modal abandoned-modal"><div className="modal-head"><div><span className="eyebrow">Détail brouillon</span><h2>#{item.id}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fermer"><X size={19} /></button></div><div className="modal-customer"><div className="admin-avatar">{display(item.customer).slice(0, 2).toUpperCase()}</div><div><strong>{display(item.customer)}</strong><span>{display(item.phone)}</span></div><button type="button" className="button button-outline call-button" onClick={() => void onCall(item.phone)} disabled={!isFullDzPhone(item.phone)}><Phone size={15} /> Appeler</button></div><div className="modal-details"><div><span>Article & variantes</span><strong>{display(item.product)} · Qté {item.quantity}<br />Couleur : {display(item.color)} · Taille : {display(item.size)}</strong></div><div><span>Livraison</span><strong>{display(item.delivery === "home" ? "À domicile" : item.delivery === "office" ? "Bureau" : "")}</strong></div><div><span>Adresse</span><strong>{display(item.address)}, {display(item.commune)}, {display(item.wilaya)}</strong></div><div><span>Note</span><strong>{display(item.note)}</strong></div><div><span>Total indicatif du formulaire</span><strong>{formatDZD(item.total)}</strong></div><div><span>Dates</span><strong>Créé : {formatDate(item.createdAt)}<br />Dernière activité : {formatDate(item.updatedAt)}</strong></div></div><div className="modal-actions"><p>Suivi récupération</p>{(["new", "called", "ignored"] as const).map(status => <button type="button" key={status} disabled={pending} className={`abandoned-action-${status}`} onClick={() => onUpdate(status)}>{status === "new" ? "Nouveau" : status === "called" ? <><Check size={13} /> Contacté</> : "Ignoré"}</button>)}</div><button type="button" className="button button-gradient abandoned-transfer-main" disabled={pending} onClick={onTransfer}><ArrowRightCircle size={16} /> Transférer aux commandes</button><button type="button" className="button button-outline" style={{ width: "100%", marginTop: "8px", borderColor: "rgba(239, 68, 68, 0.4)", color: "#ef4444", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }} onClick={onDelete} disabled={pending}><Trash2 size={15} /> Supprimer ce brouillon</button><button type="button" className="copy-order" onClick={() => void onCopy()}><Clipboard size={15} /> Copier les détails</button></div></div>;
+  return <div className="modal-layer"><button className="modal-backdrop" onClick={onClose} aria-label="Fermer le détail" /><div className="order-modal abandoned-modal"><div className="modal-head"><div><span className="eyebrow">Détail brouillon</span><h2>#{item.id}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fermer"><X size={19} /></button></div><div className="modal-customer"><div className="admin-avatar">{display(item.customer).slice(0, 2).toUpperCase()}</div><div><strong>{display(item.customer)}</strong><span>{display(item.phone)}</span></div><button type="button" className="button button-outline call-button" onClick={() => void onCall(item.phone)} disabled={!isFullDzPhone(item.phone)}><Phone size={15} /> Appeler</button></div><div className="modal-details"><div><span>Article & variantes</span><strong>{display(item.product)} · Qté {item.quantity}<br />Couleur : {display(item.color)} · Taille : {display(item.size)}</strong></div><div><span>Livraison</span><strong>{display(item.delivery === "home" ? "À domicile" : item.delivery === "office" ? "Bureau" : "")}</strong></div><div><span>Adresse</span><strong>{display(item.address)}, {display(item.commune)}, {display(item.wilaya)}</strong></div><div><span>Note</span><strong>{display(item.note)}</strong></div><div><span>Total indicatif du formulaire</span><strong>{formatDZD(item.total)}</strong></div><div><span>Source pub</span><strong>{sourceLabels[item.attribution?.channel || "direct"]}{item.attribution?.utmSource ? ` (${item.attribution.utmSource})` : ""}</strong></div><div><span>Dates</span><strong>Créé : {formatDate(item.createdAt)}<br />Dernière activité : {formatDate(item.updatedAt)}</strong></div></div><div className="modal-actions"><p>Suivi récupération</p>{(["new", "called", "ignored"] as const).map(status => <button type="button" key={status} disabled={pending} className={`abandoned-action-${status}`} onClick={() => onUpdate(status)}>{status === "new" ? "Nouveau" : status === "called" ? <><Check size={13} /> Contacté</> : "Ignoré"}</button>)}</div><button type="button" className="button button-gradient abandoned-transfer-main" disabled={pending} onClick={onTransfer}><ArrowRightCircle size={16} /> Transférer aux commandes</button><button type="button" className="button button-outline" style={{ width: "100%", marginTop: "8px", borderColor: "rgba(239, 68, 68, 0.4)", color: "#ef4444", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }} onClick={onDelete} disabled={pending}><Trash2 size={15} /> Supprimer ce brouillon</button><button type="button" className="copy-order" onClick={() => void onCopy()}><Clipboard size={15} /> Copier les détails</button></div></div>;
 }

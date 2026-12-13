@@ -91,6 +91,9 @@ export function deduplicateAbandonedCheckouts<T extends AbandonedCheckout>(items
     existing.recoveryStatus = pickRecoveryStatus(existing.recoveryStatus, item.recoveryStatus);
     if (!existing.storeId && item.storeId) existing.storeId = item.storeId;
     if (!existing.storeName && item.storeName) existing.storeName = item.storeName;
+    if ((!existing.attribution || existing.attribution.channel === "direct") && item.attribution && item.attribution.channel !== "direct") {
+      existing.attribution = item.attribution;
+    }
     if (existing.total <= 0 && item.total > 0) {
       existing.product = item.product;
       existing.quantity = item.quantity;

@@ -1090,7 +1090,7 @@ export function AdminDashboard({
                                   >
                                     <b>
                                       {order.attribution.channel === "facebook"
-                                        ? "FB Ads"
+                                        ? "Meta Ads"
                                         : order.attribution.channel === "tiktok"
                                           ? "TikTok Ads"
                                           : "Google"}

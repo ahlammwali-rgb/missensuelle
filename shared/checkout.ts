@@ -309,4 +309,5 @@ export type AbandonedCheckout = {
   color: string; size: string; delivery: "home" | "office";
   activity: "in_progress" | "abandoned";
   recoveryStatus: z.infer<typeof recoveryStatusSchema>;
+  attribution?: OrderAttribution;
 };
