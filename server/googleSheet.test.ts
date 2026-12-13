@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CheckoutOrder } from "@shared/checkout";
 import {
+  deduplicateGoogleSheetImports,
   extractSpreadsheetGid,
   extractSpreadsheetId,
   importGoogleSheetToOrders,
@@ -20,17 +21,17 @@ describe("googleSheet import rules", () => {
     expect(extractSpreadsheetGid(urlTab)).toBe("1948273645");
   });
 
-  it("prefers TikTok Lead ID over UTM and imports returning customers without duplicating on re-sync", async () => {
+  it("prefers TikTok Lead ID over UTM and enforces strict existingPhones anti-duplicate rule", async () => {
     const csv = [
       "nom,numero,produit,variant,quntiter,wilaya,comun,prix,UTM,TikTok Lead ID",
       "Nabila,+213 551 23 45 67,EXTENTION,NOIR,1,Alger,Hydra,4500,,7704791835415429999",
+      "Amira,+213 661 99 88 77,EXTENTION,NOIR,1,Oran,Oran,4500,,7704791835415428888",
     ].join("\n");
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(csv, { status: 200, headers: { "Content-Type": "text/csv" } })
     );
 
-    // Existing older order (>48h ago) for the same phone number on a different product
     const memoryOrders: CheckoutOrder[] = [
       {
         dbId: 1,
@@ -61,20 +62,55 @@ describe("googleSheet import rules", () => {
       true
     );
 
+    // Nabila is blocked by existingPhones; Amira is imported with TikTok Lead ID
     expect(first.added).toBe(1);
-    expect(memoryOrders[0].id).toBe("MS-TT-5415429999");
-    expect(memoryOrders[0].productId).toBe("p-005");
+    expect(first.skipped).toBe(1);
+    expect(memoryOrders[0].id).toBe("MS-TT-5415428888");
+    expect(memoryOrders[0].phone).toBe("0661998877");
     expect(saveStore).toHaveBeenCalledTimes(1);
+  });
 
-    // Re-syncing immediately must skip the already-imported order
-    const second = await importGoogleSheetToOrders(
-      memoryOrders,
-      saveStore,
-      () => nextId++,
-      "https://docs.google.com/spreadsheets/d/1hgk4KXFcJNwS9Nr9AV9NwEHXbtu2lfzUrhIESyPdWlU/edit#gid=123",
-      true
-    );
-    expect(second.added).toBe(0);
-    expect(second.skipped).toBe(1);
+  it("removes duplicate newer MS-GS/MS-TT imports while keeping the original order", () => {
+    const orders: CheckoutOrder[] = [
+      {
+        dbId: 2,
+        id: "MS-GS-61-2174",
+        createdAt: "2026-12-13T19:38:00.000Z",
+        customer: "Cliente Dup",
+        phone: "0542462174",
+        productId: "p-005",
+        product: "EXTENTION × 1",
+        quantity: 1,
+        total: 0,
+        delivery: "home",
+        wilaya: "الجزائر",
+        commune: "الجزائر",
+        address: "",
+        note: "",
+        status: "nouvelle",
+      },
+      {
+        dbId: 1,
+        id: "MS-OLD-2174",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        customer: "Cliente Orig",
+        phone: "+213 542 46 21 74",
+        productId: "p-005",
+        product: "EXTENTION × 1",
+        quantity: 1,
+        total: 4500,
+        delivery: "home",
+        wilaya: "الجزائر",
+        commune: "الجزائر",
+        address: "",
+        note: "",
+        status: "livree",
+      },
+    ];
+
+    const res = deduplicateGoogleSheetImports(orders);
+    expect(res.removed).toBe(1);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].id).toBe("MS-OLD-2174");
   });
 });

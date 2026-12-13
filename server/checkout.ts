@@ -40,7 +40,12 @@ import {
 } from "../shared/abandoned-dedup";
 import { getDb } from "./db";
 import { computeConfiguredShippingFee } from "./shippingRatesService";
-import { getStoredSheetConfig, importGoogleSheetToOrders, pushOrderToGoogleSheet } from "./googleSheet";
+import {
+  deduplicateGoogleSheetImports,
+  getStoredSheetConfig,
+  importGoogleSheetToOrders,
+  pushOrderToGoogleSheet,
+} from "./googleSheet";
 import { resolveOrderAttribution, sendMetaCapiPurchaseEvent } from "./metaCapi";
 import { normalizeOrderLocation } from "../shared/shipping";
 import {
@@ -228,7 +233,8 @@ const loadStore = async () => {
     nextMemoryOrderId = maxDbId + 1;
   }
   const dedup = autoDeduplicateOrders(memoryOrders);
-  if (dedup.removed > 0 || locationNormalized || dbIdRepaired || deliveryRepaired) {
+  const gsDedup = deduplicateGoogleSheetImports(memoryOrders);
+  if (dedup.removed > 0 || gsDedup.removed > 0 || locationNormalized || dbIdRepaired || deliveryRepaired) {
     saveStore();
   }
 };

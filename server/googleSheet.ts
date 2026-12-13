@@ -214,16 +214,7 @@ export async function importGoogleSheetToOrders(
   const idxLeadId = idxLeadExact >= 0 ? idxLeadExact : idxUtm;
 
   const existingOrderIds = new Set(memoryOrders.map(o => o.id));
-  const nowMs = Date.now();
-  const RECENT_DEDUP_MS = 48 * 60 * 60 * 1000;
-  const recentPhoneProducts = new Set(
-    memoryOrders
-      .filter(o => {
-        const ts = new Date(o.createdAt).getTime();
-        return Number.isFinite(ts) && nowMs - ts <= RECENT_DEDUP_MS;
-      })
-      .map(o => `${cleanPhone(o.phone)}:${o.productId || ""}`)
-  );
+  const existingPhones = new Set(memoryOrders.map(o => cleanPhone(o.phone)).filter(Boolean));
 
     // Clean up any previously imported orders that had size: "L" or default 7500 DA mistakenly set
   for (const o of memoryOrders) {
@@ -251,7 +242,7 @@ export async function importGoogleSheetToOrders(
     const leadId = idxLeadId >= 0 ? row[idxLeadId] : "";
     const orderId = leadId ? `MS-TT-${leadId.slice(-10)}` : `MS-GS-${i}-${phone.slice(-4)}`;
 
-    if (existingOrderIds.has(orderId)) {
+    if (existingOrderIds.has(orderId) || existingPhones.has(phone)) {
       skipped++;
       continue;
     }
@@ -316,12 +307,6 @@ export async function importGoogleSheetToOrders(
       if (!idxProd || !row[idxProd]) product = "Ensemble Sport Chic";
     }
 
-    const dedupKey = `${phone}:${productId}`;
-    if (recentPhoneProducts.has(dedupKey)) {
-      skipped++;
-      continue;
-    }
-
     const newOrder: CheckoutOrder = {
       dbId: getNextOrderId(),
       id: orderId,
@@ -344,7 +329,7 @@ export async function importGoogleSheetToOrders(
 
     memoryOrders.unshift(newOrder);
     existingOrderIds.add(orderId);
-    recentPhoneProducts.add(dedupKey);
+    existingPhones.add(phone);
     added++;
   }
 
@@ -356,6 +341,40 @@ export async function importGoogleSheetToOrders(
   sheetConfig.lastError = null;
   persistSheetConfig();
   return { added, totalRows: rows.length - 1, skipped };
+}
+
+/**
+ * Removes duplicate Google Sheet orders (MS-GS-* / MS-TT-*) that were imported
+ * when an older order with the same normalized phone already existed.
+ */
+export function deduplicateGoogleSheetImports(orders: CheckoutOrder[]): { removed: number } {
+  const oldestOrderTimeByPhone = new Map<string, { ts: number; id: string }>();
+
+  for (const o of orders) {
+    const phone = cleanPhone(o.phone);
+    if (!phone || phone.length < 8) continue;
+    const ts = new Date(o.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+    const prev = oldestOrderTimeByPhone.get(phone);
+    if (!prev || ts < prev.ts) {
+      oldestOrderTimeByPhone.set(phone, { ts, id: o.id });
+    }
+  }
+
+  let removed = 0;
+  for (let i = orders.length - 1; i >= 0; i--) {
+    const o = orders[i];
+    if (!o.id.startsWith("MS-GS-") && !o.id.startsWith("MS-TT-")) continue;
+    if (o.status !== "nouvelle" || o.archived) continue;
+    const phone = cleanPhone(o.phone);
+    if (!phone || phone.length < 8) continue;
+    const oldest = oldestOrderTimeByPhone.get(phone);
+    if (oldest && oldest.id !== o.id) {
+      orders.splice(i, 1);
+      removed += 1;
+    }
+  }
+  return { removed };
 }
 
 /** Optionally pushes newly placed store orders to the user's Google Sheet via Apps Script Webhook */
