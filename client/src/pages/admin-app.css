@@ -12591,6 +12591,12 @@ html.dark .fin-callback-box {
   border-color: rgba(16, 185, 129, 0.3);
 }
 
+.aoc-chip-attr.is-direct {
+  background: rgba(100, 116, 139, 0.12);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
 .meta-capi-box {
   margin-top: 10px;
   padding: 12px;

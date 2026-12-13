@@ -1077,35 +1077,36 @@ export function AdminDashboard({
                                       )}
                                     </>
                                   )}
-                                {order.attribution?.channel && order.attribution.channel !== "direct" && (
-                                  <span
-                                    className={`aoc-chip aoc-chip-attr is-${order.attribution.channel}`}
-                                    title={
-                                      order.attribution.capiSent
-                                        ? `Source ${order.attribution.channel.toUpperCase()} · Conversions API Meta envoyée (${order.attribution.capiPixels ?? 1} pixel)`
-                                        : order.attribution.capiError
-                                          ? `Erreur CAPI: ${order.attribution.capiError}`
-                                          : `Source ${order.attribution.channel.toUpperCase()}`
-                                    }
-                                  >
-                                    <b>
-                                      {order.attribution.channel === "facebook"
-                                        ? "Meta Ads"
-                                        : order.attribution.channel === "tiktok"
-                                          ? "TikTok Ads"
-                                          : "Google"}
-                                    </b>
-                                    {order.attribution.capiSent ? <span>· CAPI ✓</span> : null}
-                                  </span>
-                                )}
-                                {order.attribution?.channel === "direct" && order.attribution.capiSent && (
-                                  <span
-                                    className="aoc-chip aoc-chip-attr is-capi"
-                                    title={`Conversions API Meta envoyée (${order.attribution.capiPixels ?? 1} pixel)`}
-                                  >
-                                    <b>Meta CAPI ✓</b>
-                                  </span>
-                                )}
+                                {(() => {
+                                  const sourceChannel =
+                                    order.attribution?.channel ||
+                                    (order.id.startsWith("MS-TT-") || (order.note || "").toLowerCase().includes("tiktok")
+                                      ? "tiktok"
+                                      : "direct");
+                                  const sourceLabel =
+                                    sourceChannel === "facebook"
+                                      ? "Meta Ads"
+                                      : sourceChannel === "tiktok"
+                                        ? "TikTok Ads"
+                                        : sourceChannel === "google"
+                                          ? "Google"
+                                          : "Direct";
+                                  return (
+                                    <span
+                                      className={`aoc-chip aoc-chip-attr is-${sourceChannel}`}
+                                      title={
+                                        order.attribution?.capiSent
+                                          ? `Source ${sourceLabel} · Conversions API Meta envoyée (${order.attribution.capiPixels ?? 1} pixel)`
+                                          : order.attribution?.capiError
+                                            ? `Source ${sourceLabel} · Erreur CAPI: ${order.attribution.capiError}`
+                                            : `Source : ${sourceLabel}`
+                                      }
+                                    >
+                                      <b>{sourceLabel}</b>
+                                      {order.attribution?.capiSent ? <span>· CAPI ✓</span> : null}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                             </div>
                           </div>
