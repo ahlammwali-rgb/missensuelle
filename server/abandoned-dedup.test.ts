@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { deduplicateAbandonedCheckouts, normalizeClientPhoneKey } from "@shared/abandoned-dedup";
-import { listAbandonedCheckouts, saveCheckoutDraft, submitCheckoutOrder } from "./checkout";
+import { convertAbandonedToOrder, listAbandonedCheckouts, listCheckoutOrders, saveCheckoutDraft, submitCheckoutOrder } from "./checkout";
 import type { AbandonedCheckout } from "@shared/checkout";
 
 describe("abandoned orders client-info anti-duplicate rules", () => {
@@ -174,5 +174,12 @@ describe("abandoned orders client-info anti-duplicate rules", () => {
     const tiktokItem = list.find(i => normalizeClientPhoneKey(i.phone) === tiktokPhone);
     expect(metaItem?.attribution?.channel).toBe("facebook");
     expect(tiktokItem?.attribution?.channel).toBe("tiktok");
+
+    if (tiktokItem) {
+      const converted = await convertAbandonedToOrder(tiktokItem.id);
+      const orders = await listCheckoutOrders();
+      const created = orders.find(o => o.id === converted.orderNumber);
+      expect(created?.attribution?.channel).toBe("tiktok");
+    }
   });
 });

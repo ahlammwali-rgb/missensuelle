@@ -1950,10 +1950,12 @@ export async function listCheckoutOrders(): Promise<CheckoutOrder[]> {
       }
     }
     return memoryOrders.map(o => {
-      if (o.attribution) return o;
+      if (o.attribution && o.attribution.channel !== "direct") return o;
       const trk = trackingByOrderId.get(o.dbId);
       if (!trk) return o;
-      return { ...o, attribution: resolveOrderAttribution(trk) };
+      const resolved = resolveOrderAttribution(trk);
+      if (resolved.channel === "direct" && o.attribution) return o;
+      return { ...o, attribution: { ...(o.attribution ?? {}), ...resolved } };
     });
   }
   const orders = await db.select().from(storeOrders).orderBy(desc(storeOrders.createdAt));
@@ -1998,7 +2000,12 @@ export async function listCheckoutOrders(): Promise<CheckoutOrder[]> {
       deliveredNotified: mem?.deliveredNotified,
       carrier: mem?.carrier,
       history: mem?.history,
-      attribution: mem?.attribution ?? (payload?.tracking ? resolveOrderAttribution(payload.tracking) : undefined),
+      attribution: (() => {
+        const sessionAttr = payload?.tracking ? resolveOrderAttribution(payload.tracking) : undefined;
+        if (mem?.attribution && mem.attribution.channel !== "direct") return mem.attribution;
+        if (sessionAttr && sessionAttr.channel !== "direct") return sessionAttr;
+        return mem?.attribution ?? sessionAttr;
+      })(),
     };
   });
 }
