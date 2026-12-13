@@ -269,6 +269,7 @@ function toDashboardOrder(order: CheckoutOrder): DashboardOrder {
     archived: order.archived,
     archivedAt: order.archivedAt,
     archiveReason: order.archiveReason,
+    attribution: order.attribution,
   };
 }
 
