@@ -277,6 +277,38 @@ export function VisitsAnalyticsChart({
     [data, orders, dateFilter, selectedProductKey, catalog, customFrom, customTo]
   );
 
+  const sourceSummary = useMemo(() => {
+    const isMeta = (o: OrderLikeForMultiChart) => o.attribution?.channel === "facebook";
+    const isTikTok = (o: OrderLikeForMultiChart) =>
+      o.attribution?.channel === "tiktok" ||
+      Boolean(o.id?.startsWith("MS-TT-")) ||
+      (o.note || "").toLowerCase().includes("tiktok");
+    const metaSum = buildMultiMetricChartSummary({
+      data,
+      orders: orders.filter(isMeta),
+      dateFilter,
+      selectedProductKey,
+      catalog,
+      customFrom,
+      customTo,
+    });
+    const tiktokSum = buildMultiMetricChartSummary({
+      data,
+      orders: orders.filter(isTikTok),
+      dateFilter,
+      selectedProductKey,
+      catalog,
+      customFrom,
+      customTo,
+    });
+    return {
+      metaCreated: metaSum.totals.created,
+      metaDelivered: metaSum.totals.delivered,
+      tiktokCreated: tiktokSum.totals.created,
+      tiktokDelivered: tiktokSum.totals.delivered,
+    };
+  }, [data, orders, dateFilter, selectedProductKey, catalog, customFrom, customTo]);
+
   const productOverview = useMemo(
     () =>
       buildVisitDashboardSummary({
@@ -638,6 +670,16 @@ export function VisitsAnalyticsChart({
                     <span className="gcome-gs-dot" />
                     <span className="gcome-gs-label">{label}</span>
                     <strong>{totalVal.toLocaleString("fr-FR")}</strong>
+                    {key === "created" && (
+                      <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.9, marginLeft: 4 }}>
+                        (📘{sourceSummary.metaCreated} · 🎵{sourceSummary.tiktokCreated})
+                      </span>
+                    )}
+                    {key === "delivered" && (
+                      <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.9, marginLeft: 4 }}>
+                        (📘{sourceSummary.metaDelivered} · 🎵{sourceSummary.tiktokDelivered})
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -666,6 +708,22 @@ export function VisitsAnalyticsChart({
                 <span className={`gcome-mchart-delta ${primaryDelta >= 0 ? "is-up" : "is-down"}`}>
                   {primaryDelta >= 0 ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
                   {Math.abs(primaryDelta)}%
+                </span>
+              )}
+              {(viewMode === "created" || viewMode === "delivered" || viewMode === "views" || viewMode === "transferred") && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span
+                    className="aoc-chip aoc-chip-attr is-facebook"
+                    title={viewMode === "delivered" ? "Livrées Meta Ads" : "Créées Meta Ads"}
+                  >
+                    <b>📘 Meta : {viewMode === "delivered" ? sourceSummary.metaDelivered : sourceSummary.metaCreated}</b>
+                  </span>
+                  <span
+                    className="aoc-chip aoc-chip-attr is-tiktok"
+                    title={viewMode === "delivered" ? "Livrées TikTok Ads" : "Créées TikTok Ads"}
+                  >
+                    <b>🎵 TikTok : {viewMode === "delivered" ? sourceSummary.tiktokDelivered : sourceSummary.tiktokCreated}</b>
+                  </span>
                 </span>
               )}
             </div>

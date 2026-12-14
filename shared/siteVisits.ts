@@ -574,6 +574,8 @@ export interface OrderLikeForMultiChart {
   returnReceived?: boolean;
   archived?: boolean;
   total?: number;
+  note?: string;
+  attribution?: { channel?: "facebook" | "tiktok" | "google" | "direct" };
   history?: Array<{ type?: string; at?: string }>;
 }
 
