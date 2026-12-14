@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { openTelDialer, saveAdminResumeState } from "@/lib/admin-resume";
+import { matchesOrderSearch } from "@/lib/admin-orders";
 import { ArrowRightCircle, Check, Clipboard, Eye, Filter, Phone, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatDZD } from "@/lib/store-data";
 import { trpc } from "@/lib/trpc";
@@ -128,15 +129,10 @@ export function AbandonedOrders({ items, isLoading, isError, onRetry, onConverte
   const dedupedCount = Math.max(0, items.length - uniqueItems.length);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     return uniqueItems.filter(item => {
       const channel: OrderAttributionChannel = item.attribution?.channel || "direct";
       const sourceText = channel === "facebook" ? "meta facebook fb ads" : channel === "tiktok" ? "tiktok ads" : channel;
-      const matchesQuery =
-        !needle ||
-        `${item.id} ${item.phone} ${item.customer} ${item.wilaya} ${item.commune} ${item.product} ${sourceText}`
-          .toLowerCase()
-          .includes(needle);
+      const matchesQuery = matchesOrderSearch(item, query, sourceText);
       return (
         matchesQuery &&
         (recovery === "all" || item.recoveryStatus === recovery) &&

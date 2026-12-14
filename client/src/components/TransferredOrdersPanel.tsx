@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { openTelDialer, saveAdminResumeState } from "@/lib/admin-resume";
+import { matchesOrderSearch } from "@/lib/admin-orders";
 import {
   Truck,
   PackageCheck,
@@ -522,12 +523,7 @@ export function TransferredOrdersPanel({
 
       if (!search.trim()) return true;
       const sh = ecoShipments[o.id] || ecomShipments[o.id] || shipments[o.id];
-      const q = search.trim().toLowerCase();
-      const matchTrk = sh?.tracking?.toLowerCase().includes(q);
-      const matchOrder = `${o.id} ${o.customer} ${o.phone} ${o.wilaya} ${o.commune} ${o.product}`
-        .toLowerCase()
-        .includes(q);
-      return matchOrder || matchTrk;
+      return matchesOrderSearch(o, search, sh?.tracking || "");
     });
 
     const activityTs = (o: CheckoutOrder): number => {

@@ -56,7 +56,7 @@ import {
   type AdminNotificationItem,
 } from "@/components/AdminNotificationCenter";
 import { playChaChingSound, playUrgentAlertSound, playVictoryDeliveredSound, playAbandonedAlertSound } from "@/lib/sound";
-import { loadRealOrders, orderMatchesPeriod } from "@/lib/admin-orders";
+import { loadRealOrders, matchesOrderSearch, orderMatchesPeriod } from "@/lib/admin-orders";
 
 const AbandonedOrders = lazy(() => import("@/components/AbandonedOrders").then(m => ({ default: m.AbandonedOrders })));
 const EcomDeliveryPanel = lazy(() => import("@/components/EcomDelivery").then(m => ({ default: m.EcomDeliveryPanel })));
@@ -1095,9 +1095,7 @@ function AdminPageContent() {
       periodOrders.filter(order => {
         if (isTransferredOrShipped(order)) return false;
         if (activeStatus !== "all" && order.status !== activeStatus) return false;
-        return `${order.id} ${order.phone} ${order.customer} ${order.product} ${order.wilaya}`
-          .toLowerCase()
-          .includes(query.toLowerCase());
+        return matchesOrderSearch(order, query);
       }),
     [periodOrders, shipments, activeStatus, query]
   );
@@ -1124,9 +1122,8 @@ function AdminPageContent() {
   const catalogCount = useMemo(() => getCatalogProducts().length, [section]);
   const searchResults = useMemo(() => {
     if (!searchPopupQuery.trim()) return [];
-    const q = searchPopupQuery.toLowerCase().trim();
     return serverOrders
-      .filter(o => `${o.id} ${o.customer} ${o.phone} ${o.wilaya} ${o.commune} ${o.product}`.toLowerCase().includes(q))
+      .filter(o => matchesOrderSearch(o, searchPopupQuery))
       .slice(0, 30);
   }, [serverOrders, searchPopupQuery]);
   const updateStatusWithMeta = (

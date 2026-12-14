@@ -127,3 +127,47 @@ export function formatOrderDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
   return new Intl.DateTimeFormat("fr-DZ", { timeZone: "Africa/Algiers", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
+
+export function normalizeSearchPhone(value: string | null | undefined): string {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00213") && digits.length >= 8) return `0${digits.slice(5)}`;
+  if (digits.startsWith("213") && digits.length >= 6) return `0${digits.slice(3)}`;
+  return digits;
+}
+
+export function matchesOrderSearch(
+  order: {
+    id?: string | number | null;
+    phone?: string | null;
+    customer?: string | null;
+    product?: string | null;
+    wilaya?: string | null;
+    commune?: string | null;
+  },
+  query: string,
+  extraText = ""
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+
+  const haystack = `${order.id ?? ""} ${order.customer ?? ""} ${order.phone ?? ""} ${order.wilaya ?? ""} ${order.commune ?? ""} ${order.product ?? ""} ${extraText}`
+    .toLowerCase();
+  if (haystack.includes(q)) return true;
+
+  const qRawDigits = q.replace(/\D/g, "");
+  if (qRawDigits.length >= 3) {
+    const phoneRawDigits = String(order.phone || "").replace(/\D/g, "");
+    const phoneNorm = normalizeSearchPhone(order.phone);
+    const qNorm = normalizeSearchPhone(q);
+    if (
+      phoneRawDigits.includes(qRawDigits) ||
+      (qNorm && phoneNorm.includes(qNorm)) ||
+      (qRawDigits && phoneNorm.includes(qRawDigits))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
