@@ -90,12 +90,35 @@ function dayNumber(date: Date) {
   return Date.UTC(part("year"), part("month") - 1, part("day")) / 86400000;
 }
 
+function algiersDateKey(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Africa/Algiers", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const y = parts.find(i => i.type === "year")?.value || "1970";
+  const m = parts.find(i => i.type === "month")?.value || "01";
+  const d = parts.find(i => i.type === "day")?.value || "01";
+  return `${y}-${m}-${d}`;
+}
+
 export function orderMatchesPeriod(order: Order, period: string, now = new Date()): boolean {
   if (!period || period === "Toutes les dates" || period === "all") return true;
   const date = parseOrderDate(order.createdAt);
   if (!date) return false; // Une ancienne mention relative ne permet pas d'inventer une date.
+  if (period.startsWith("custom:")) {
+    const [, fromRaw = "", toRaw = ""] = period.split(":");
+    const key = algiersDateKey(date);
+    if (fromRaw && key < fromRaw) return false;
+    if (toRaw && key > toRaw) return false;
+    return true;
+  }
   const age = dayNumber(now) - dayNumber(date);
-  const days = period === "Aujourd'hui" ? 1 : period === "7 derniers jours" ? 7 : 30;
+  if (period === "Hier") return age === 1;
+  const days =
+    period === "Aujourd'hui"
+      ? 1
+      : period === "7 derniers jours"
+        ? 7
+        : period === "14 derniers jours"
+          ? 14
+          : 30;
   return age >= 0 && age < days;
 }
 

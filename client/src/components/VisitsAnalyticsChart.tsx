@@ -176,6 +176,7 @@ export function VisitsAnalyticsChart({
   isRefreshing,
   onRefresh,
   onSelectProductFilter,
+  onDateFilterChange,
 }: {
   data: VisitAnalyticsData | undefined;
   orders?: OrderLikeForMultiChart[];
@@ -184,6 +185,7 @@ export function VisitsAnalyticsChart({
   isRefreshing?: boolean;
   onRefresh?: () => void;
   onSelectProductFilter?: (productName: string) => void;
+  onDateFilterChange?: (periodLabel: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<ChartViewMode>("views");
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -195,6 +197,21 @@ export function VisitsAnalyticsChart({
   const [customTo, setCustomTo] = useState<string>("");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [globalSeries, setGlobalSeries] = useState<GlobalSeriesSelection>(readStoredGlobalSeries);
+
+  const notifyPeriodChange = (nextKey: VisitDateFilterKey, fromVal = customFrom, toVal = customTo) => {
+    if (!onDateFilterChange) return;
+    if (nextKey === "today") onDateFilterChange("Aujourd'hui");
+    else if (nextKey === "yesterday") onDateFilterChange("Hier");
+    else if (nextKey === "7d") onDateFilterChange("7 derniers jours");
+    else if (nextKey === "14d") onDateFilterChange("14 derniers jours");
+    else if (nextKey === "30d") onDateFilterChange("30 derniers jours");
+    else if (nextKey === "all") onDateFilterChange("Toutes les dates");
+    else if (nextKey === "custom") {
+      const f = fromVal || toVal;
+      const t = toVal || fromVal;
+      if (f || t) onDateFilterChange(`custom:${f}:${t}`);
+    }
+  };
 
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number; t: number; ignore: boolean } | null>(null);
@@ -698,17 +715,28 @@ export function VisitsAnalyticsChart({
             onClick={() => {
               if (p.key === "custom") {
                 const fallbackDay = data?.todayDateKey || getAlgiersDateKey();
-                if (!customFrom && !customTo) {
+                let nextFrom = customFrom;
+                let nextTo = customTo;
+                if (!nextFrom && !nextTo) {
+                  nextFrom = fallbackDay;
+                  nextTo = fallbackDay;
                   setCustomFrom(fallbackDay);
                   setCustomTo(fallbackDay);
-                } else if (!customFrom && customTo) {
-                  setCustomFrom(customTo);
-                } else if (customFrom && !customTo) {
-                  setCustomTo(customFrom);
+                } else if (!nextFrom && nextTo) {
+                  nextFrom = nextTo;
+                  setCustomFrom(nextTo);
+                } else if (nextFrom && !nextTo) {
+                  nextTo = nextFrom;
+                  setCustomTo(nextFrom);
                 }
+                setDateFilter(p.key);
+                setHoveredIdx(null);
+                notifyPeriodChange("custom", nextFrom, nextTo);
+                return;
               }
               setDateFilter(p.key);
               setHoveredIdx(null);
+              notifyPeriodChange(p.key);
             }}
           >
             {p.key === "custom" && <Calendar size={11} />}
@@ -758,14 +786,22 @@ export function VisitsAnalyticsChart({
             type="date"
             aria-label="Date début"
             value={customFrom}
-            onChange={e => setCustomFrom(e.target.value)}
+            onChange={e => {
+              const v = e.target.value;
+              setCustomFrom(v);
+              if (dateFilter === "custom") notifyPeriodChange("custom", v, customTo);
+            }}
           />
           <span>→</span>
           <input
             type="date"
             aria-label="Date fin"
             value={customTo}
-            onChange={e => setCustomTo(e.target.value)}
+            onChange={e => {
+              const v = e.target.value;
+              setCustomTo(v);
+              if (dateFilter === "custom") notifyPeriodChange("custom", customFrom, v);
+            }}
           />
         </div>
       )}

@@ -28,7 +28,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { formatDZD, getCatalogProducts, type Order, type OrderStatus } from "@/lib/store-data";
-import { formatOrderDate, getOrderStats, parseOrderDate } from "@/lib/admin-orders";
+import { formatOrderDate, getOrderStats, orderMatchesPeriod, parseOrderDate } from "@/lib/admin-orders";
 import type { VisitAnalyticsData } from "@shared/siteVisits";
 import { DEFAULT_STORE_ID, type StoreBrandConfig } from "@shared/stores";
 import { VisitsAnalyticsChart } from "@/components/VisitsAnalyticsChart";
@@ -326,17 +326,18 @@ export function AdminDashboard({
       : "direct");
 
   const sourceCounts = useMemo(() => {
+    const base = (allOrders ?? orders).filter(o => !o.archived && orderMatchesPeriod(o, period));
     let facebook = 0;
     let tiktok = 0;
     let other = 0;
-    for (const order of orders) {
+    for (const order of base) {
       const ch = resolveOrderSourceChannel(order);
       if (ch === "facebook") facebook += 1;
       else if (ch === "tiktok") tiktok += 1;
       else other += 1;
     }
-    return { all: orders.length, facebook, tiktok, other };
-  }, [orders]);
+    return { all: base.length, facebook, tiktok, other };
+  }, [allOrders, orders, period]);
 
   const displayedOrders = useMemo(() => {
     let list =
@@ -370,6 +371,7 @@ export function AdminDashboard({
         orders={allOrders ?? orders}
         catalog={getCatalogProducts()}
         onSelectProductFilter={productName => setQuery(productName)}
+        onDateFilterChange={nextPeriod => setPeriod(nextPeriod)}
       />
 
       {/* ===== SLIDER KPI CARDS GCOME (2 × 4 BLOCS) ===== */}
@@ -674,8 +676,15 @@ export function AdminDashboard({
               <select value={period} onChange={event => setPeriod(event.target.value)}>
                 <option>Toutes les dates</option>
                 <option>Aujourd'hui</option>
+                <option>Hier</option>
                 <option>7 derniers jours</option>
+                <option>14 derniers jours</option>
                 <option>30 derniers jours</option>
+                {period.startsWith("custom:") && (
+                  <option value={period}>
+                    Du {period.split(":")[1] || "..."} au {period.split(":")[2] || "..."}
+                  </option>
+                )}
               </select>
               <ChevronDown size={14} className="app-select-arrow" />
             </div>
