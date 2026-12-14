@@ -199,6 +199,7 @@ export function AdminDashboard({
   const stats = useMemo(() => getOrderStats(orders), [orders]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nrpSubFilter, setNrpSubFilter] = useState<"all" | 1 | 2 | 3>("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "facebook" | "tiktok" | "other">("all");
   const [openNrpMenuOrderId, setOpenNrpMenuOrderId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(() =>
     Math.max(PAGE_SIZE, loadAdminResumeState()?.visibleLimit ?? PAGE_SIZE)
@@ -282,7 +283,7 @@ export function AdminDashboard({
       return;
     }
     setVisibleLimit(PAGE_SIZE);
-  }, [activeStatus, query, period, nrpSubFilter]);
+  }, [activeStatus, query, period, nrpSubFilter, sourceFilter]);
 
   useEffect(() => {
     saveAdminResumeState({ visibleLimit });
@@ -318,13 +319,40 @@ export function AdminDashboard({
     return counts;
   }, [orders]);
 
-  const displayedOrders = useMemo(
-    () =>
+  const resolveOrderSourceChannel = (order: Order): "facebook" | "tiktok" | "google" | "direct" =>
+    order.attribution?.channel ||
+    (order.id.startsWith("MS-TT-") || (order.note || "").toLowerCase().includes("tiktok")
+      ? "tiktok"
+      : "direct");
+
+  const sourceCounts = useMemo(() => {
+    let facebook = 0;
+    let tiktok = 0;
+    let other = 0;
+    for (const order of orders) {
+      const ch = resolveOrderSourceChannel(order);
+      if (ch === "facebook") facebook += 1;
+      else if (ch === "tiktok") tiktok += 1;
+      else other += 1;
+    }
+    return { all: orders.length, facebook, tiktok, other };
+  }, [orders]);
+
+  const displayedOrders = useMemo(() => {
+    let list =
       activeStatus === "ne_repond_pas" && nrpSubFilter !== "all"
         ? filtered.filter(order => (order.nrpLevel ?? 1) === nrpSubFilter)
-        : filtered,
-    [filtered, activeStatus, nrpSubFilter],
-  );
+        : filtered;
+    if (sourceFilter !== "all") {
+      list = list.filter(order => {
+        const ch = resolveOrderSourceChannel(order);
+        if (sourceFilter === "facebook") return ch === "facebook";
+        if (sourceFilter === "tiktok") return ch === "tiktok";
+        return ch !== "facebook" && ch !== "tiktok";
+      });
+    }
+    return list;
+  }, [filtered, activeStatus, nrpSubFilter, sourceFilter]);
 
   const visibleOrders = useMemo(
     () => displayedOrders.slice(0, visibleLimit),
@@ -658,6 +686,52 @@ export function AdminDashboard({
               Les anciennes commandes sans date précise sont conservées sous « Toutes les dates ».
             </p>
           )}
+
+          <div
+            className="app-status-carousel"
+            style={{ marginBottom: 8, paddingTop: 2 }}
+            role="group"
+            aria-label="Provenance publicitaire des commandes"
+          >
+            <button
+              type="button"
+              className={`app-status-tab ${sourceFilter === "all" ? "active" : ""}`}
+              onClick={() => setSourceFilter("all")}
+            >
+              🌐 Toutes sources <span className="app-tab-count">{sourceCounts.all}</span>
+            </button>
+            <button
+              type="button"
+              className={`app-status-tab ${sourceFilter === "facebook" ? "active" : ""}`}
+              style={
+                sourceFilter === "facebook"
+                  ? { borderColor: "#1877f2", background: "rgba(24, 119, 242, 0.14)", color: "#1877f2" }
+                  : { borderColor: "rgba(24, 119, 242, 0.25)", color: "#1877f2" }
+              }
+              onClick={() => setSourceFilter("facebook")}
+            >
+              📘 Meta Ads <span className="app-tab-count">{sourceCounts.facebook}</span>
+            </button>
+            <button
+              type="button"
+              className={`app-status-tab ${sourceFilter === "tiktok" ? "active" : ""}`}
+              style={
+                sourceFilter === "tiktok"
+                  ? { borderColor: "#db2777", background: "rgba(236, 72, 153, 0.14)", color: "#db2777" }
+                  : { borderColor: "rgba(236, 72, 153, 0.25)", color: "#db2777" }
+              }
+              onClick={() => setSourceFilter("tiktok")}
+            >
+              🎵 TikTok Ads <span className="app-tab-count">{sourceCounts.tiktok}</span>
+            </button>
+            <button
+              type="button"
+              className={`app-status-tab ${sourceFilter === "other" ? "active" : ""}`}
+              onClick={() => setSourceFilter("other")}
+            >
+              🔗 Direct / Autre <span className="app-tab-count">{sourceCounts.other}</span>
+            </button>
+          </div>
 
           {stores && stores.length > 1 && setActiveStoreId && (
             <div
@@ -1078,11 +1152,7 @@ export function AdminDashboard({
                                     </>
                                   )}
                                 {(() => {
-                                  const sourceChannel =
-                                    order.attribution?.channel ||
-                                    (order.id.startsWith("MS-TT-") || (order.note || "").toLowerCase().includes("tiktok")
-                                      ? "tiktok"
-                                      : "direct");
+                                  const sourceChannel = resolveOrderSourceChannel(order);
                                   const sourceLabel =
                                     sourceChannel === "facebook"
                                       ? "Meta Ads"
