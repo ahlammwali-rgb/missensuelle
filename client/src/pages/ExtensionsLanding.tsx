@@ -16,7 +16,6 @@ import {
 } from "@/lib/checkout-api";
 import { getCatalogProducts, normalizeExtensionShadeName, type Product } from "@/lib/store-data";
 import {
-  identifyMetaUser,
   identifyTikTokUser,
   initializePixels,
   trackPixelEvent,
@@ -513,27 +512,11 @@ export default function ExtensionsLanding({
   const handleSelectColor1 = (shadeName: string) => {
     setC1(shadeName);
     setColorError(false);
-    trackPixelEvent("AddToCart", {
-      content_name: `${productTitle} (1) - ${shadeName}`,
-      content_ids: [productId],
-      content_id: productId,
-      content_type: "product",
-      value: packPrice,
-      currency: "DZD",
-    });
   };
 
   const handleSelectColor2 = (shadeName: string) => {
     setC2(shadeName);
     setColorError(false);
-    trackPixelEvent("AddToCart", {
-      content_name: `${productTitle} (2 مجاناً) - ${shadeName}`,
-      content_ids: [productId],
-      content_id: productId,
-      content_type: "product",
-      value: packPrice,
-      currency: "DZD",
-    });
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -587,12 +570,6 @@ export default function ExtensionsLanding({
       const token = ensureToken();
 
       identifyTikTokUser(cleanPhone, customer.trim());
-      identifyMetaUser({
-        phone: cleanPhone,
-        customer: customer.trim(),
-        wilaya,
-        commune: finalCommune,
-      });
 
       const result = await submitCheckoutOrder(token, {
         source: "product",
@@ -640,34 +617,48 @@ export default function ExtensionsLanding({
         if (Array.isArray(existing)) {
           localStorage.setItem(
             "miss-sensuelle-orders",
-            JSON.stringify([createdOrder, ...existing])
+            JSON.stringify([createdOrder, ...existing.filter((o: { id?: string }) => o?.id !== result.orderNumber)])
           );
         }
-        window.sessionStorage.removeItem(DRAFT_TOKEN_STORAGE_KEY);
-        window.localStorage.removeItem(DRAFT_TOKEN_STORAGE_KEY);
-        tokenRef.current = "";
       } catch {
         // Ignore storage error
       }
 
-      // Fire Purchase + CompletePayment + PlaceAnOrder + SubmitForm on TikTok & Meta Pixels
-      trackPixelEvent("Purchase", {
-        content_name: `${productTitle} (${finalColor})`,
-        content_ids: [productId],
-        content_id: productId,
-        content_type: "product",
-        value: finalTotal,
-        quantity: billedQty,
-        num_items: billedQty,
-        currency: "DZD",
-        order_id: result.orderNumber,
-        event_id: `purchase_${result.orderNumber}`,
-        phone: cleanPhone,
-        customer: customer.trim(),
-        wilaya,
-        commune: finalCommune,
-        source_page: "extensions-landing",
-      });
+      // Guard against duplicate Purchase/CompletePayment/PlaceAnOrder/SubmitForm on reload or deduped re-submit
+      const purchaseGuardKey = `ms_pixel_purchased_${result.orderNumber}`;
+      let alreadyFiredPurchase = false;
+      try {
+        alreadyFiredPurchase =
+          window.sessionStorage.getItem(purchaseGuardKey) === "1" ||
+          window.localStorage.getItem(purchaseGuardKey) === "1";
+        if (!alreadyFiredPurchase) {
+          window.sessionStorage.setItem(purchaseGuardKey, "1");
+          window.localStorage.setItem(purchaseGuardKey, "1");
+        }
+      } catch {
+        // Ignore storage error
+      }
+
+      if (!alreadyFiredPurchase) {
+        // Fire Purchase + CompletePayment + PlaceAnOrder + SubmitForm on TikTok & Meta Pixels
+        trackPixelEvent("Purchase", {
+          content_name: `${productTitle} (${finalColor})`,
+          content_ids: [productId],
+          content_id: productId,
+          content_type: "product",
+          value: finalTotal,
+          quantity: billedQty,
+          num_items: billedQty,
+          currency: "DZD",
+          order_id: result.orderNumber,
+          event_id: `purchase_${result.orderNumber}`,
+          phone: cleanPhone,
+          customer: customer.trim(),
+          wilaya,
+          commune: finalCommune,
+          source_page: "extensions-landing",
+        });
+      }
 
       setOrderNumber(result.orderNumber);
     } catch (err) {
