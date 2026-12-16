@@ -2751,6 +2751,21 @@ const LANDING_TEMPLATES: {
     hasPackOffer: true,
   },
   {
+    id: "jupe",
+    title: "Template · Jupe Cuir Noir Rose & Violet",
+    subtitle: "Landing mobile RTL rose #e0187f & violet #5a1a7a avec bouton flottant",
+    inspiredBy: "Modèle Jupe – Miss Sensuelle (2 900 DA · S / M / L / XL)",
+    previewImage: "/images/jupe/hero-jupe.jpg",
+    accentColor: "#e0187f",
+    bgGradient: "linear-gradient(135deg, #fbeefa 0%, #5a1a7a 100%)",
+    features: [
+      "Hero & galerie swipeable + bouton flottant collant (Bouton Coulant)",
+      "Formulaire COD 58 wilayas/communes + Domicile/Stopdesk + Tailles S/M/L/XL + Quantité",
+      "Pixels Meta & TikTok complets + Paniers abandonnés automatiques",
+    ],
+    hasPackOffer: false,
+  },
+  {
     id: "standard",
     title: "Template 5 · Fiche Boutique Classique",
     subtitle: "Page produit e-commerce standard bilingue FR / AR",
@@ -2780,6 +2795,7 @@ function resolveProductTemplate(product: Product): LandingTemplateId {
   if (product.id === "p-013" || product.slug === "ensemble-sport-femme") return "sport";
   if (product.id === "p-014" || product.slug === "pyjama-hiver-3-pieces") return "pyjama-hiver";
   if (product.id === "p-015" || product.slug === "lentilles-dahab") return "dahab";
+  if (product.id === "p-016" || product.slug === "jupe-cuir-noir") return "jupe";
   return "standard";
 }
 
@@ -3338,7 +3354,9 @@ function ProductForm({
                   ? "p-014"
                   : templateId === "dahab"
                     ? "p-015"
-                    : "";
+                    : templateId === "jupe"
+                      ? "p-016"
+                      : "";
     const found = catalog.find(p => p.id === sourceId);
     if (!found) return;
     setForm(curr => ({

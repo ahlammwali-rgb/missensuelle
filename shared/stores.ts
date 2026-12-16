@@ -141,6 +141,9 @@ const RESERVED_TOP_SEGMENTS = new Set([
   "petit-meche",
   "sport",
   "dahab",
+  "jupe",
+  "jupe-cuir",
+  "jupe-cuir-noir",
   "api",
 ]);
 

@@ -4,7 +4,7 @@ import { replaceAnnotatedAbayaPhotos } from "./abaya-gallery";
 
 export type CategoryId = "mode" | "vestes" | "beaute" | "lentilles" | "extensions";
 
-export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "pyjama-hiver" | "petit-meche" | "sport" | "dahab" | "standard";
+export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "perruque" | "badil" | "pyjama" | "pyjama-hiver" | "petit-meche" | "sport" | "dahab" | "jupe" | "standard";
 
 export type ProductVariantImage = {
   name: string;
@@ -588,6 +588,39 @@ export const products: Product[] = [
     accent: "#d4af37",
     stock: 80,
   },
+  {
+    id: "p-016",
+    slug: "jupe-cuir-noir",
+    name: "Jupe Cuir Noir",
+    category: "mode",
+    categoryLabel: "Mode & Jupes",
+    price: 2900,
+    landingTemplate: "jupe",
+    badge: "جديد",
+    description: "Jupe noire effet cuir Miss Sensuelle, coupe élégante taille haute disponible en S, M, L et XL.",
+    details: [
+      "تنورة سوداء أنيقة بلمسة جلدية عصرية وجودة عالية",
+      "متوفرة بـ 4 مقاسات: S، M، L، XL",
+      "الدفع عند الاستلام مع توصيل سريع لكل 58 ولاية",
+    ],
+    colors: ["Noir"],
+    variantImages: [
+      { name: "Noir", image: "/images/jupe/hero-jupe.jpg" },
+    ],
+    image: "/images/jupe/hero-jupe.jpg",
+    gallery: [
+      "/images/jupe/hero-jupe.jpg",
+      "/images/jupe/gal-1.jpg",
+      "/images/jupe/gal-2.jpg",
+      "/images/jupe/gal-3.jpg",
+      "/images/jupe/bot-jupe.jpg",
+    ],
+    arName: "تنورة سوداء جلدية",
+    arCategoryLabel: "أزياء وتنانير",
+    arDescription: "تنورة سوداء أنيقة بلمسة جلدية متوفرة بمقاسات S / M / L / XL بسعر 2900 دج فقط.",
+    accent: "#e0187f",
+    stock: 60,
+  },
 ];
 
 export const wilayas = [
@@ -764,7 +797,8 @@ export function getCatalogProducts(): Product[] {
           product.id === "p-012" ||
           product.id === "p-013" ||
           product.id === "p-014" ||
-          product.id === "p-015") &&
+          product.id === "p-015" ||
+          product.id === "p-016") &&
         !savedIds.has(product.id),
     );
     if (missingBuiltIns.length || colorsChanged) {
