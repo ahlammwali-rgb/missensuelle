@@ -199,7 +199,7 @@ export function AdminDashboard({
   const stats = useMemo(() => getOrderStats(orders), [orders]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nrpSubFilter, setNrpSubFilter] = useState<"all" | 1 | 2 | 3>("all");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "facebook" | "tiktok" | "other">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "facebook" | "tiktok" | "sheet" | "other">("all");
   const [openNrpMenuOrderId, setOpenNrpMenuOrderId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(() =>
     Math.max(PAGE_SIZE, loadAdminResumeState()?.visibleLimit ?? PAGE_SIZE)
@@ -319,24 +319,32 @@ export function AdminDashboard({
     return counts;
   }, [orders]);
 
-  const resolveOrderSourceChannel = (order: Order): "facebook" | "tiktok" | "google" | "direct" =>
-    order.attribution?.channel ||
-    (order.id.startsWith("MS-TT-") || (order.note || "").toLowerCase().includes("tiktok")
-      ? "tiktok"
-      : "direct");
+  const resolveOrderSourceChannel = (order: Order): "facebook" | "tiktok" | "sheet" | "google" | "direct" => {
+    if (
+      order.id.startsWith("MS-GS-") ||
+      order.id.startsWith("MS-TT-") ||
+      (order.note || "").includes("Google Sheet") ||
+      (order.note || "").includes("Lead TikTok Ads")
+    ) {
+      return "sheet";
+    }
+    return order.attribution?.channel || "direct";
+  };
 
   const sourceCounts = useMemo(() => {
     const base = (allOrders ?? orders).filter(o => !o.archived && orderMatchesPeriod(o, period));
     let facebook = 0;
     let tiktok = 0;
+    let sheet = 0;
     let other = 0;
     for (const order of base) {
       const ch = resolveOrderSourceChannel(order);
       if (ch === "facebook") facebook += 1;
       else if (ch === "tiktok") tiktok += 1;
+      else if (ch === "sheet") sheet += 1;
       else other += 1;
     }
-    return { all: base.length, facebook, tiktok, other };
+    return { all: base.length, facebook, tiktok, sheet, other };
   }, [allOrders, orders, period]);
 
   const displayedOrders = useMemo(() => {
@@ -349,7 +357,8 @@ export function AdminDashboard({
         const ch = resolveOrderSourceChannel(order);
         if (sourceFilter === "facebook") return ch === "facebook";
         if (sourceFilter === "tiktok") return ch === "tiktok";
-        return ch !== "facebook" && ch !== "tiktok";
+        if (sourceFilter === "sheet") return ch === "sheet";
+        return ch !== "facebook" && ch !== "tiktok" && ch !== "sheet";
       });
     }
     return list;
@@ -732,6 +741,18 @@ export function AdminDashboard({
               onClick={() => setSourceFilter("tiktok")}
             >
               🎵 TikTok Ads <span className="app-tab-count">{sourceCounts.tiktok}</span>
+            </button>
+            <button
+              type="button"
+              className={`app-status-tab ${sourceFilter === "sheet" ? "active" : ""}`}
+              style={
+                sourceFilter === "sheet"
+                  ? { borderColor: "#059669", background: "rgba(16, 185, 129, 0.14)", color: "#059669" }
+                  : { borderColor: "rgba(16, 185, 129, 0.25)", color: "#059669" }
+              }
+              onClick={() => setSourceFilter("sheet")}
+            >
+              📄 Sheet <span className="app-tab-count">{sourceCounts.sheet}</span>
             </button>
             <button
               type="button"
@@ -1167,9 +1188,11 @@ export function AdminDashboard({
                                       ? "Meta Ads"
                                       : sourceChannel === "tiktok"
                                         ? "TikTok Ads"
-                                        : sourceChannel === "google"
-                                          ? "Google"
-                                          : "Direct";
+                                        : sourceChannel === "sheet"
+                                          ? "Sheet"
+                                          : sourceChannel === "google"
+                                            ? "Google"
+                                            : "Direct";
                                   return (
                                     <span
                                       className={`aoc-chip aoc-chip-attr is-${sourceChannel}`}

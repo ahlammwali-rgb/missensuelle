@@ -12585,7 +12585,8 @@ html.dark .fin-callback-box {
 }
 
 .aoc-chip-attr.is-capi,
-.aoc-chip-attr.is-google {
+.aoc-chip-attr.is-google,
+.aoc-chip-attr.is-sheet {
   background: rgba(16, 185, 129, 0.14);
   color: #059669;
   border-color: rgba(16, 185, 129, 0.3);

@@ -21,12 +21,11 @@ describe("googleSheet import rules", () => {
     expect(extractSpreadsheetGid(urlTab)).toBe("1948273645");
   });
 
-  it("prefers TikTok Lead ID over UTM, allows returning customers after 48h, and blocks same-product duplicates within 48h", async () => {
+  it("prefers TikTok Lead ID over UTM and enforces strict existingPhones anti-duplicate rule", async () => {
     const csv = [
       "nom,numero,produit,variant,quntiter,wilaya,comun,prix,UTM,TikTok Lead ID",
       "Nabila,+213 551 23 45 67,EXTENTION,NOIR,1,Alger,Hydra,4500,,7704791835415429999",
       "Amira,+213 661 99 88 77,EXTENTION,NOIR,1,Oran,Oran,4500,,7704791835415428888",
-      "Sara,+213 552 00 11 22,EXTENTION,NOIR,1,Alger,Kouba,4500,,7704791835415427777",
     ].join("\n");
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -40,10 +39,10 @@ describe("googleSheet import rules", () => {
         createdAt: new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString(),
         customer: "Nabila",
         phone: "0551234567",
-        productId: "p-005",
-        product: "EXTENTION",
+        productId: "p-008",
+        product: "Doudoune",
         quantity: 1,
-        total: 4500,
+        total: 6900,
         delivery: "home",
         wilaya: "Alger",
         commune: "Hydra",
@@ -51,25 +50,8 @@ describe("googleSheet import rules", () => {
         note: "",
         status: "livree",
       },
-      {
-        dbId: 2,
-        id: "MS-RECENT-1",
-        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-        customer: "Sara",
-        phone: "0552001122",
-        productId: "p-005",
-        product: "EXTENTION",
-        quantity: 1,
-        total: 4500,
-        delivery: "home",
-        wilaya: "Alger",
-        commune: "Kouba",
-        address: "",
-        note: "",
-        status: "nouvelle",
-      },
     ];
-    let nextId = 3;
+    let nextId = 2;
     const saveStore = vi.fn();
 
     const first = await importGoogleSheetToOrders(
@@ -80,21 +62,20 @@ describe("googleSheet import rules", () => {
       true
     );
 
-    // Nabila (>72h ago) and Amira (new) are imported; Sara (same product <48h) is skipped
-    expect(first.added).toBe(2);
+    // Nabila is blocked by existingPhones; Amira is imported with TikTok Lead ID
+    expect(first.added).toBe(1);
     expect(first.skipped).toBe(1);
-    expect(memoryOrders.some(o => o.id === "MS-TT-5415429999")).toBe(true);
-    expect(memoryOrders.some(o => o.id === "MS-TT-5415428888" && o.phone === "0661998877")).toBe(true);
+    expect(memoryOrders[0].id).toBe("MS-TT-5415428888");
+    expect(memoryOrders[0].phone).toBe("0661998877");
     expect(saveStore).toHaveBeenCalledTimes(1);
   });
 
-  it("removes duplicate newer MS-GS/MS-TT imports within 48h while keeping older returning customer orders", () => {
-    const now = Date.now();
+  it("removes duplicate newer MS-GS/MS-TT imports while keeping the original order", () => {
     const orders: CheckoutOrder[] = [
       {
-        dbId: 3,
+        dbId: 2,
         id: "MS-GS-61-2174",
-        createdAt: new Date(now - 60 * 60 * 1000).toISOString(),
+        createdAt: "2026-12-13T19:38:00.000Z",
         customer: "Cliente Dup",
         phone: "0542462174",
         productId: "p-005",
@@ -109,45 +90,11 @@ describe("googleSheet import rules", () => {
         status: "nouvelle",
       },
       {
-        dbId: 2,
+        dbId: 1,
         id: "MS-OLD-2174",
-        createdAt: new Date(now - 10 * 60 * 60 * 1000).toISOString(),
+        createdAt: "2026-12-01T10:00:00.000Z",
         customer: "Cliente Orig",
         phone: "+213 542 46 21 74",
-        productId: "p-005",
-        product: "EXTENTION × 1",
-        quantity: 1,
-        total: 4500,
-        delivery: "home",
-        wilaya: "الجزائر",
-        commune: "الجزائر",
-        address: "",
-        note: "",
-        status: "livree",
-      },
-      {
-        dbId: 1,
-        id: "MS-TT-RETURNING",
-        createdAt: new Date(now - 10 * 60 * 1000).toISOString(),
-        customer: "Cliente Returning",
-        phone: "0661112233",
-        productId: "p-005",
-        product: "EXTENTION × 1",
-        quantity: 1,
-        total: 4500,
-        delivery: "home",
-        wilaya: "الجزائر",
-        commune: "الجزائر",
-        address: "",
-        note: "",
-        status: "nouvelle",
-      },
-      {
-        dbId: 0,
-        id: "MS-OLD-MONTH",
-        createdAt: new Date(now - 10 * 24 * 60 * 60 * 1000).toISOString(),
-        customer: "Cliente Returning Old",
-        phone: "0661112233",
         productId: "p-005",
         product: "EXTENTION × 1",
         quantity: 1,
@@ -163,8 +110,7 @@ describe("googleSheet import rules", () => {
 
     const res = deduplicateGoogleSheetImports(orders);
     expect(res.removed).toBe(1);
-    expect(orders.some(o => o.id === "MS-GS-61-2174")).toBe(false);
-    expect(orders.some(o => o.id === "MS-TT-RETURNING")).toBe(true);
-    expect(orders.some(o => o.id === "MS-OLD-2174")).toBe(true);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].id).toBe("MS-OLD-2174");
   });
 });
