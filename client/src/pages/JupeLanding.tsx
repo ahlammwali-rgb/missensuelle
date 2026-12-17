@@ -10,7 +10,7 @@ import { CheckoutDraftNotice } from "@/components/CheckoutDraftNotice";
 import { shippingFeeFor } from "@shared/shipping";
 import "./jupe-template.css";
 
-const JUPE_SIZES = ["S", "M", "L", "XL"] as const;
+const JUPE_SIZES = ["S", "M", "L", "XL", "XXL"] as const;
 
 const JUPE_GALLERY = [
   { src: "/images/jupe/gal-1.jpg", alt: "Jupe Miss Sensuelle - vue 1" },

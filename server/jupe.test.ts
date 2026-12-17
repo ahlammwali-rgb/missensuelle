@@ -110,6 +110,7 @@ describe("Jupe Cuir Noir (p-016) catalog, floating CTA, upgraded COD form, pixel
     expect(html).toContain(">M<");
     expect(html).toContain(">L<");
     expect(html).toContain(">XL<");
+    expect(html).toContain(">XXL<");
     expect(html).toContain("Stopdesk");
     expect(html).toContain("الجزائر");
     expect(html).toContain("تمنراست");
