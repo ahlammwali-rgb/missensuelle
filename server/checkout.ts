@@ -996,7 +996,7 @@ export function startGoogleSheetAutoSync(intervalMs = 45000) {
   console.log(`[GoogleSheet] Background auto-sync started (every ${intervalMs / 1000}s)`);
   const runTick = () => {
     if (getStoredSheetConfig().autoSync === false) return;
-    syncGoogleSheetOrders()
+    syncGoogleSheetOrders(undefined, true)
       .then(res => {
         if (res.added > 0) {
           console.log(`[GoogleSheet] Auto-sync imported ${res.added} orders`);

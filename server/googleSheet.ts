@@ -133,9 +133,18 @@ function cleanPhone(raw: string): string {
   return digits;
 }
 
-const SHEET_CACHE_TTL_MS = 45 * 1000;
+const SHEET_CACHE_TTL_MS = 15 * 1000;
 let sheetRowsCache: { url: string; at: number; rows: string[][] } | null = null;
 const inFlightSheetFetches = new Map<string, Promise<string[][]>>();
+
+function hashSheetRow(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36).padStart(6, "0").slice(0, 6);
+}
 
 export async function fetchSheetRows(sheetUrl?: string, force = false): Promise<string[][]> {
   loadSheetConfigOnce();
@@ -143,18 +152,24 @@ export async function fetchSheetRows(sheetUrl?: string, force = false): Promise<
   const id = extractSpreadsheetId(targetUrl);
   if (!id) throw new Error("Lien Google Sheet invalide (ID introuvable)");
   const gid = extractSpreadsheetGid(targetUrl);
-  const csvUrl = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
+  const baseCsvUrl = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
+  const csvUrl = force ? `${baseCsvUrl}&_ts=${Date.now()}` : baseCsvUrl;
 
-  if (!force && sheetRowsCache && sheetRowsCache.url === csvUrl && Date.now() - sheetRowsCache.at < SHEET_CACHE_TTL_MS) {
+  if (!force && sheetRowsCache && sheetRowsCache.url === baseCsvUrl && Date.now() - sheetRowsCache.at < SHEET_CACHE_TTL_MS) {
     return sheetRowsCache.rows;
   }
 
-  const existing = inFlightSheetFetches.get(csvUrl);
+  const existing = inFlightSheetFetches.get(baseCsvUrl);
   if (existing) return existing;
 
   const task = (async () => {
     const res = await fetch(csvUrl, {
-      headers: { "User-Agent": "MissSensuelle-Sync/1.0" },
+      cache: "no-store",
+      headers: {
+        "User-Agent": "MissSensuelle-Sync/1.0",
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        Pragma: "no-cache",
+      },
       signal: AbortSignal.timeout(15000),
     });
 
@@ -162,17 +177,22 @@ export async function fetchSheetRows(sheetUrl?: string, force = false): Promise<
       throw new Error(`Google Sheet inaccessible (${res.status}). Assurez-vous que le lien est partagé en "Tous les utilisateurs disposant du lien : Lecteur ou Éditeur".`);
     }
 
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
     const text = await res.text();
+    const trimmed = text.trimStart().toLowerCase();
+    if (contentType.includes("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
+      throw new Error("Google Sheet a renvoyé une page HTML au lieu du CSV. Vérifiez que le partage est bien public (Lecteur).");
+    }
     const rows = parseCSV(text);
-    sheetRowsCache = { url: csvUrl, at: Date.now(), rows };
+    sheetRowsCache = { url: baseCsvUrl, at: Date.now(), rows };
     return rows;
   })();
 
-  inFlightSheetFetches.set(csvUrl, task);
+  inFlightSheetFetches.set(baseCsvUrl, task);
   try {
     return await task;
   } finally {
-    inFlightSheetFetches.delete(csvUrl);
+    inFlightSheetFetches.delete(baseCsvUrl);
   }
 }
 
@@ -250,7 +270,8 @@ export async function importGoogleSheetToOrders(
     }
 
     const leadId = idxLeadId >= 0 ? row[idxLeadId] : "";
-    const orderId = leadId ? `MS-TT-${leadId.slice(-10)}` : `MS-GS-${i}-${phone.slice(-4)}`;
+    const rowSignature = `${phone}|${(idxNom >= 0 ? row[idxNom] : row[0]) || ""}|${(idxProd >= 0 ? row[idxProd] : row[2]) || ""}|${(idxVar >= 0 ? row[idxVar] : row[3]) || ""}|${(idxWil >= 0 ? row[idxWil] : row[5]) || ""}|${(idxCom >= 0 ? row[idxCom] : row[6]) || ""}`;
+    const orderId = leadId ? `MS-TT-${leadId.slice(-10)}` : `MS-GS-${hashSheetRow(rowSignature)}-${phone.slice(-4)}`;
 
     if (existingOrderIds.has(orderId)) {
       skipped++;
