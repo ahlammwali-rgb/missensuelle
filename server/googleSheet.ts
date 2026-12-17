@@ -214,7 +214,17 @@ export async function importGoogleSheetToOrders(
   const idxLeadId = idxLeadExact >= 0 ? idxLeadExact : idxUtm;
 
   const existingOrderIds = new Set(memoryOrders.map(o => o.id));
-  const existingPhones = new Set(memoryOrders.map(o => cleanPhone(o.phone)).filter(Boolean));
+  const nowMs = Date.now();
+  const RECENT_DEDUP_MS = 48 * 60 * 60 * 1000;
+  const recentPhoneProducts = new Set(
+    memoryOrders
+      .filter(o => {
+        if (o.archived) return false;
+        const ts = new Date(o.createdAt).getTime();
+        return Number.isFinite(ts) && nowMs - ts <= RECENT_DEDUP_MS;
+      })
+      .map(o => `${cleanPhone(o.phone)}:${o.productId || ""}`)
+  );
 
     // Clean up any previously imported orders that had size: "L" or default 7500 DA mistakenly set
   for (const o of memoryOrders) {
@@ -242,7 +252,7 @@ export async function importGoogleSheetToOrders(
     const leadId = idxLeadId >= 0 ? row[idxLeadId] : "";
     const orderId = leadId ? `MS-TT-${leadId.slice(-10)}` : `MS-GS-${i}-${phone.slice(-4)}`;
 
-    if (existingOrderIds.has(orderId) || existingPhones.has(phone)) {
+    if (existingOrderIds.has(orderId)) {
       skipped++;
       continue;
     }
@@ -307,6 +317,12 @@ export async function importGoogleSheetToOrders(
       if (!idxProd || !row[idxProd]) product = "Ensemble Sport Chic";
     }
 
+    const dedupKey = `${phone}:${productId}`;
+    if (recentPhoneProducts.has(dedupKey)) {
+      skipped++;
+      continue;
+    }
+
     const newOrder: CheckoutOrder = {
       dbId: getNextOrderId(),
       id: orderId,
@@ -329,7 +345,7 @@ export async function importGoogleSheetToOrders(
 
     memoryOrders.unshift(newOrder);
     existingOrderIds.add(orderId);
-    existingPhones.add(phone);
+    recentPhoneProducts.add(dedupKey);
     added++;
   }
 
@@ -348,16 +364,19 @@ export async function importGoogleSheetToOrders(
  * when an older order with the same normalized phone already existed.
  */
 export function deduplicateGoogleSheetImports(orders: CheckoutOrder[]): { removed: number } {
-  const oldestOrderTimeByPhone = new Map<string, { ts: number; id: string }>();
+  const RECENT_DEDUP_MS = 48 * 60 * 60 * 1000;
+  const oldestOrderByPhoneProduct = new Map<string, { ts: number; id: string }>();
 
   for (const o of orders) {
+    if (o.archived) continue;
     const phone = cleanPhone(o.phone);
     if (!phone || phone.length < 8) continue;
     const ts = new Date(o.createdAt).getTime();
     if (!Number.isFinite(ts)) continue;
-    const prev = oldestOrderTimeByPhone.get(phone);
+    const key = `${phone}:${o.productId || ""}`;
+    const prev = oldestOrderByPhoneProduct.get(key);
     if (!prev || ts < prev.ts) {
-      oldestOrderTimeByPhone.set(phone, { ts, id: o.id });
+      oldestOrderByPhoneProduct.set(key, { ts, id: o.id });
     }
   }
 
@@ -368,8 +387,11 @@ export function deduplicateGoogleSheetImports(orders: CheckoutOrder[]): { remove
     if (o.status !== "nouvelle" || o.archived) continue;
     const phone = cleanPhone(o.phone);
     if (!phone || phone.length < 8) continue;
-    const oldest = oldestOrderTimeByPhone.get(phone);
-    if (oldest && oldest.id !== o.id) {
+    const ts = new Date(o.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+    const key = `${phone}:${o.productId || ""}`;
+    const oldest = oldestOrderByPhoneProduct.get(key);
+    if (oldest && oldest.id !== o.id && Math.abs(ts - oldest.ts) <= RECENT_DEDUP_MS) {
       orders.splice(i, 1);
       removed += 1;
     }
