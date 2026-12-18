@@ -101,10 +101,15 @@ export function MobileAppCard({
 }: {
   notify: (message: string, type?: "normal" | "urgent" | "victory") => void;
 }) {
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(() =>
+    typeof window !== "undefined"
+      ? ((window as unknown as { __msDeferredInstallPrompt?: unknown }).__msDeferredInstallPrompt ?? null)
+      : null
+  );
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission>("default");
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
@@ -209,21 +214,37 @@ export function MobileAppCard({
       }
     }
 
-    // Capture beforeinstallprompt event (Android / Chromium)
+    // Capture beforeinstallprompt event (Android / Chromium) + sync global early capture
+    const w = window as unknown as { __msDeferredInstallPrompt?: Event | null };
+    if (w.__msDeferredInstallPrompt) {
+      setDeferredPrompt(w.__msDeferredInstallPrompt);
+    }
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
+      w.__msDeferredInstallPrompt = e;
       setDeferredPrompt(e);
+    };
+    const handlePromptReady = () => {
+      if (w.__msDeferredInstallPrompt) {
+        setDeferredPrompt(w.__msDeferredInstallPrompt);
+      }
+    };
+    const handleAppInstalled = () => {
+      w.__msDeferredInstallPrompt = null;
+      setIsStandalone(true);
+      setDeferredPrompt(null);
+      setShowInstallGuide(false);
+      notify("Application Miss Sensuelle installée avec succès !", "victory");
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", () => {
-      setIsStandalone(true);
-      setDeferredPrompt(null);
-      notify("Application Miss Sensuelle installée avec succès !", "victory");
-    });
+    window.addEventListener("ms-install-prompt-ready", handlePromptReady);
+    window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener("ms-install-prompt-ready", handlePromptReady);
+      window.removeEventListener("appinstalled", handleAppInstalled);
     };
   }, [checkSubscription, notify]);
 
@@ -233,16 +254,24 @@ export function MobileAppCard({
       return;
     }
 
-    if (deferredPrompt) {
+    const activePrompt =
+      deferredPrompt ||
+      (typeof window !== "undefined"
+        ? (window as unknown as { __msDeferredInstallPrompt?: any }).__msDeferredInstallPrompt
+        : null);
+
+    if (activePrompt) {
       try {
-        await deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
+        await activePrompt.prompt();
+        const choice = await activePrompt.userChoice;
         if (choice.outcome === "accepted") {
           notify("Installation confirmée !", "victory");
         }
+        (window as unknown as { __msDeferredInstallPrompt?: null }).__msDeferredInstallPrompt = null;
         setDeferredPrompt(null);
       } catch {
-        notify("Installation annulée ou non supportée");
+        setShowInstallGuide(true);
+        notify("Utilisez le menu ⋮ du navigateur → Installer l'application");
       }
       return;
     }
@@ -252,8 +281,9 @@ export function MobileAppCard({
       return;
     }
 
+    setShowInstallGuide((prev) => !prev);
     notify(
-      "Pour installer : cliquez sur l'icône de téléchargement dans la barre d'adresse de votre navigateur ou dans le menu ⋮"
+      "Pour installer : ouvrez le menu ⋮ de Chrome en haut à droite → « Ajouter à l'écran d'accueil » ou « Installer l'application »"
     );
   };
 
@@ -813,22 +843,30 @@ export function MobileAppCard({
 
       {/* Panel 3: Installation & Preferences Bar */}
       <div className="mobile-prefs-footer">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="mobile-install-box">
           <button
             type="button"
             className="mobile-btn-primary"
             onClick={handleInstallClick}
-            style={{ fontSize: "0.84rem", padding: "7px 12px" }}
+            style={{ fontSize: "0.84rem", padding: "9px 12px" }}
           >
-            <Download size={15} />
-            {isStandalone
-              ? "Application installée sur l'écran d'accueil ✓"
-              : "Installer l'icône sur ce téléphone"}
+            <Download size={15} style={{ flexShrink: 0 }} />
+            <span>
+              {isStandalone
+                ? "Application installée sur l'écran d'accueil ✓"
+                : "Installer l'icône sur ce téléphone"}
+            </span>
           </button>
 
           {isIOS && showIOSGuide && (
             <div className="ios-guidance-box" style={{ marginTop: "6px" }}>
               <strong>Pour installer sur iPhone :</strong> Partager [⎋] → Sur l'écran d'accueil → Ajouter
+            </div>
+          )}
+
+          {!isIOS && !isStandalone && showInstallGuide && (
+            <div className="ios-guidance-box" style={{ marginTop: "6px" }}>
+              <strong>Installation Android / Chrome :</strong> Appuyez sur le menu <strong>⋮</strong> en haut à droite de votre navigateur → <strong>Ajouter à l'écran d'accueil</strong> (ou <strong>Installer l'application</strong>).
             </div>
           )}
         </div>

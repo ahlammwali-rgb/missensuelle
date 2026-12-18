@@ -8,6 +8,18 @@ import App from "./App";
 import { startLogin } from "./const";
 import "./index.css";
 
+if (typeof window !== "undefined") {
+  const w = window as unknown as { __msDeferredInstallPrompt?: Event | null };
+  window.addEventListener("beforeinstallprompt", (e: Event) => {
+    e.preventDefault();
+    w.__msDeferredInstallPrompt = e;
+    window.dispatchEvent(new Event("ms-install-prompt-ready"));
+  });
+  window.addEventListener("appinstalled", () => {
+    w.__msDeferredInstallPrompt = null;
+  });
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
