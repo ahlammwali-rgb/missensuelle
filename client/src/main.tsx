@@ -18,6 +18,11 @@ if (typeof window !== "undefined") {
   window.addEventListener("appinstalled", () => {
     w.__msDeferredInstallPrompt = null;
   });
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    });
+  }
 }
 
 const queryClient = new QueryClient({

@@ -34,6 +34,17 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Required by Chromium/Android for PWA installability (beforeinstallprompt)
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+  event.respondWith(
+    fetch(event.request).catch(() => caches.match(event.request))
+  );
+});
+
 // Handle push notifications in background / sleep mode
 self.addEventListener("push", (event) => {
   let data = {
