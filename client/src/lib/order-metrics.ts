@@ -2,6 +2,12 @@ import type { CheckoutOrder as Order } from "@shared/checkout";
 import type { Product } from "@/lib/store-data";
 
 export type PlatformKey = "facebook" | "tiktok" | "sheet" | "google" | "direct";
+export type OrderOriginVariant = "all" | "direct_real" | "abandoned_transferred";
+
+export function isAbandonedTransferredOrder(order: Pick<Order, "note">): boolean {
+  const note = (order.note || "").toLowerCase();
+  return note.includes("transférée depuis commande abandonnée") || note.includes("commande abandonnée");
+}
 
 export type MetricBucket = {
   key: string;
@@ -103,6 +109,8 @@ export function computeOrderMetrics(
 ) {
   const catalogById = new Map(catalog.map(p => [p.id, p]));
   const summaryAcc = createAcc("all", "Global");
+  const realAcc = createAcc("direct_real", "Vraies commandes");
+  const abandonedAcc = createAcc("abandoned_transferred", "Abandonnées transférées");
   const platformMap = new Map<PlatformKey, MutableAcc>();
   const productMap = new Map<string, MutableAcc>();
   const matrixMap = new Map<
@@ -142,6 +150,7 @@ export function computeOrderMetrics(
     };
 
     applyTo(summaryAcc);
+    applyTo(isAbandonedTransferredOrder(order) ? abandonedAcc : realAcc);
 
     let platAcc = platformMap.get(platformKey);
     if (!platAcc) {
@@ -192,6 +201,7 @@ export function computeOrderMetrics(
 
   return {
     summary: finalizeBucket(summaryAcc),
+    byOrigin: [finalizeBucket(realAcc), finalizeBucket(abandonedAcc)],
     byPlatform,
     byProduct,
     matrix,

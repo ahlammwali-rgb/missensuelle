@@ -73,6 +73,16 @@ describe("computeOrderMetrics", () => {
         note: "Lead TikTok Ads #9988776655",
       }),
       makeOrder({
+        id: "MS-AB-1",
+        productId: "p-016",
+        product: "Jupe Cuir Noir × 1",
+        status: "transferee",
+        isDelivered: true,
+        total: 3400,
+        note: "(transférée depuis commande abandonnée)",
+        attribution: { channel: "facebook" },
+      }),
+      makeOrder({
         id: "MS-ARCHIVED",
         archived: true,
         status: "nouvelle",
@@ -81,14 +91,21 @@ describe("computeOrderMetrics", () => {
 
     const result = computeOrderMetrics(orders, {}, products);
 
-    expect(result.summary.total).toBe(5);
-    expect(result.summary.confirmed).toBe(4);
-    expect(result.summary.shipped).toBe(3);
-    expect(result.summary.delivered).toBe(2);
+    expect(result.summary.total).toBe(6);
+    expect(result.summary.confirmed).toBe(5);
+    expect(result.summary.shipped).toBe(4);
+    expect(result.summary.delivered).toBe(3);
     expect(result.summary.returned).toBe(1);
-    expect(result.summary.confirmationRate).toBeCloseTo(80, 1);
-    expect(result.summary.deliveryRate).toBeCloseTo(66.666, 1);
-    expect(result.summary.deliveredRevenue).toBe(7900);
+    expect(result.summary.confirmationRate).toBeCloseTo(83.33, 1);
+    expect(result.summary.deliveryRate).toBe(75);
+    expect(result.summary.deliveredRevenue).toBe(11300);
+
+    const realOrigin = result.byOrigin.find(o => o.key === "direct_real");
+    const abOrigin = result.byOrigin.find(o => o.key === "abandoned_transferred");
+    expect(realOrigin?.total).toBe(5);
+    expect(abOrigin?.total).toBe(1);
+    expect(abOrigin?.delivered).toBe(1);
+    expect(abOrigin?.deliveryRate).toBe(100);
 
     const tiktok = result.byPlatform.find(p => p.key === "tiktok");
     expect(tiktok?.total).toBe(3);
@@ -102,7 +119,7 @@ describe("computeOrderMetrics", () => {
     expect(sheet?.deliveryRate).toBe(100);
 
     const jupe = result.byProduct.find(p => p.key === "p-016");
-    expect(jupe?.total).toBe(3);
+    expect(jupe?.total).toBe(4);
     expect(jupe?.label).toBe("Jupe Cuir Noir");
 
     const jupeTiktok = result.matrix.find(m => m.platformKey === "tiktok" && m.productKey === "p-016");

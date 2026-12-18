@@ -6,9 +6,11 @@ import { formatDZD, type Product } from "@/lib/store-data";
 import { DEFAULT_STORE_ID, type StoreBrandConfig } from "@shared/stores";
 import {
   computeOrderMetrics,
+  isAbandonedTransferredOrder,
   PLATFORM_LABELS,
   resolveOrderPlatform,
   type MetricBucket,
+  type OrderOriginVariant,
   type PlatformKey,
 } from "@/lib/order-metrics";
 
@@ -139,8 +141,9 @@ export function MetricsPanel({
   const [period, setPeriod] = useState<string>("7 derniers jours");
   const [storeFilter, setStoreFilter] = useState<string>("all");
   const [platformFilter, setPlatformFilter] = useState<"all" | PlatformKey>("all");
+  const [originVariant, setOriginVariant] = useState<OrderOriginVariant>("all");
 
-  const filteredOrders = useMemo(() => {
+  const baseOrders = useMemo(() => {
     return orders.filter(o => {
       if (o.archived) return false;
       if (!orderMatchesPeriod(o, period)) return false;
@@ -149,6 +152,26 @@ export function MetricsPanel({
       return true;
     });
   }, [orders, period, storeFilter, platformFilter]);
+
+  const originCounts = useMemo(() => {
+    let abandoned = 0;
+    for (const o of baseOrders) {
+      if (isAbandonedTransferredOrder(o)) abandoned += 1;
+    }
+    return {
+      all: baseOrders.length,
+      direct_real: baseOrders.length - abandoned,
+      abandoned_transferred: abandoned,
+    };
+  }, [baseOrders]);
+
+  const filteredOrders = useMemo(() => {
+    if (originVariant === "all") return baseOrders;
+    if (originVariant === "abandoned_transferred") {
+      return baseOrders.filter(o => isAbandonedTransferredOrder(o));
+    }
+    return baseOrders.filter(o => !isAbandonedTransferredOrder(o));
+  }, [baseOrders, originVariant]);
 
   const metrics = useMemo(
     () => computeOrderMetrics(filteredOrders, shipments, catalog),
@@ -228,6 +251,40 @@ export function MetricsPanel({
             </button>
           ))}
         </div>
+
+        <div className="app-status-carousel" style={{ marginTop: 10, marginBottom: 0 }} role="group" aria-label="Variante d'origine des commandes">
+          <button
+            type="button"
+            className={`app-status-tab ${originVariant === "all" ? "active" : ""}`}
+            onClick={() => setOriginVariant("all")}
+          >
+            🌐 Toutes <span className="app-tab-count">{originCounts.all}</span>
+          </button>
+          <button
+            type="button"
+            className={`app-status-tab ${originVariant === "direct_real" ? "active" : ""}`}
+            style={
+              originVariant === "direct_real"
+                ? { borderColor: "#059669", background: "rgba(16, 185, 129, 0.14)", color: "#059669" }
+                : { borderColor: "rgba(16, 185, 129, 0.25)", color: "#059669" }
+            }
+            onClick={() => setOriginVariant("direct_real")}
+          >
+            🛍️ Vraies commandes <span className="app-tab-count">{originCounts.direct_real}</span>
+          </button>
+          <button
+            type="button"
+            className={`app-status-tab ${originVariant === "abandoned_transferred" ? "active" : ""}`}
+            style={
+              originVariant === "abandoned_transferred"
+                ? { borderColor: "#d97706", background: "rgba(245, 158, 11, 0.16)", color: "#d97706" }
+                : { borderColor: "rgba(245, 158, 11, 0.28)", color: "#d97706" }
+            }
+            onClick={() => setOriginVariant("abandoned_transferred")}
+          >
+            🔄 Abandonnées transférées <span className="app-tab-count">{originCounts.abandoned_transferred}</span>
+          </button>
+        </div>
       </div>
 
       {/* Global KPI Cards */}
@@ -282,6 +339,13 @@ export function MetricsPanel({
           </small>
         </div>
       </div>
+
+      <MetricsTable
+        title="Comparatif : Vraies commandes vs Abandonnées transférées"
+        subtitle="Vue globale détaillée des taux de confirmation et livraison selon l'origine"
+        rows={metrics.byOrigin}
+        emptyText="Aucune commande sur cette période."
+      />
 
       <MetricsTable
         title="Performance par Plateforme (Source)"
