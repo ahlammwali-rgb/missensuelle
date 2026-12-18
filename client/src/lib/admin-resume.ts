@@ -6,6 +6,7 @@ export const ADMIN_RESUME_TTL_MS = 12 * 60 * 60 * 1000; // 12 heures
 
 export type PersistedAdminSection =
   | "dashboard"
+  | "metrics"
   | "abandoned"
   | "catalogue"
   | "stores"
