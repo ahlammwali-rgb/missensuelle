@@ -81,6 +81,7 @@ interface TransferredOrdersPanelProps {
   onUpdateStatus: (id: string, status: OrderStatus) => void;
   onRefreshOrders?: () => void;
   focusedOrderId?: string | null;
+  focusedFilterQuery?: string | null;
   onClearFocusedOrder?: () => void;
 }
 
@@ -109,6 +110,7 @@ export function TransferredOrdersPanel({
   onUpdateStatus,
   onRefreshOrders,
   focusedOrderId,
+  focusedFilterQuery,
   onClearFocusedOrder,
 }: TransferredOrdersPanelProps) {
   const [search, setSearch] = useState("");
@@ -133,7 +135,7 @@ export function TransferredOrdersPanel({
     setFilterSituation("all");
     setFilterCarrier("all");
     setFilterDate("all");
-    setSearch("");
+    setSearch(focusedFilterQuery ? focusedFilterQuery : "");
     const safeSelector = `[data-order-id="${CSS.escape(focusedOrderId)}"]`;
     const scrollToTarget = () => {
       const el = document.querySelector(safeSelector);
@@ -154,7 +156,7 @@ export function TransferredOrdersPanel({
     return () => {
       timers.forEach(t => window.clearTimeout(t));
     };
-  }, [focusedOrderId]);
+  }, [focusedOrderId, focusedFilterQuery]);
 
   // E-com & EcoTrack status & live refresh mutations
   const utils = trpc.useUtils();
