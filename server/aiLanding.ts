@@ -7,12 +7,12 @@ const DATA_DIR = path.resolve(process.cwd(), ".data");
 const RUNTIME_KEY_FILE = path.join(DATA_DIR, "gemini-runtime.json");
 
 const TEXT_VISION_MODELS = [
-  "gemini-3.8-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash-lite",
 ] as const;
 
-const IMAGE_EDIT_MODEL = "gemini-nano-banana-2.1";
+const IMAGE_EDIT_MODEL = "gemini-2.5-flash-image";
 
 export const aiTemplateSchema = z.enum([
   "doudoune",
@@ -207,7 +207,7 @@ export async function saveRuntimeGeminiKey(rawKey: string) {
   }
   const ai = new GoogleGenAI({ apiKey });
   await ai.interactions.create({
-    model: "gemini-3.5-flash-lite",
+    model: "gemini-2.5-flash-lite",
     input: "OK",
     store: false,
   });
