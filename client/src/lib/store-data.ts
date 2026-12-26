@@ -23,6 +23,7 @@ export type ProductLandingConfig = {
   sizes?: Array<{ label: string; hint?: string }>;
   trustItems?: Array<{ icon: string; label: string }>;
   reviews?: Array<{ author: string; city: string; rating: number; text: string }>;
+  detailImages?: Array<{ image: string; captionAr?: string }>;
   aiGeneratedAt?: string;
   aiModel?: string;
 };

@@ -28,6 +28,7 @@ const PetitMecheLanding = lazy(() => import("./PetitMecheLanding"));
 const SportEnsembleLanding = lazy(() => import("./SportEnsembleLanding"));
 const DahabLanding = lazy(() => import("./DahabLanding"));
 const JupeLanding = lazy(() => import("./JupeLanding"));
+const AiGeneratedLanding = lazy(() => import("./AiGeneratedLanding"));
 
 function LandingFallback() {
   return (
@@ -520,6 +521,7 @@ function ProductPage({ onAdd, slugOverride }: { onAdd: (product: typeof products
   if (!product && !syncDone) return <LandingFallback />;
   if (!product) return <div className="not-found-inline"><h1>Cette pièce a disparu.</h1><Link href={href("/catalogue")} className="button button-dark">Retour à la boutique</Link></div>;
   const displayName = lang === "ar" && product.arName ? product.arName : product.name;
+  if (product.landingConfig?.aiGeneratedAt) return <Suspense fallback={<LandingFallback />}><AiGeneratedLanding key={product.id} product={product} /></Suspense>;
   if (isVest) return <Suspense fallback={<LandingFallback />}><CoatLanding key={product.id} product={product} quantity={quantity} /></Suspense>;
   if (isEmerald) return <Suspense fallback={<LandingFallback />}><AbayaLanding key={product.id} product={product} quantity={quantity} /></Suspense>;
   if (isDoudoune) return <Suspense fallback={<LandingFallback />}><DoudouneLanding key={product.id} product={product} quantity={quantity} /></Suspense>;

@@ -21,6 +21,11 @@ export const aiTemplateSchema = z.enum([
   "coat",
   "badil",
   "pyjama",
+  "petit-meche",
+  "sport",
+  "pyjama-hiver",
+  "dahab",
+  "jupe",
 ]);
 
 export const generateLandingDraftInputSchema = z.object({
@@ -262,6 +267,69 @@ function templateInstruction(templateId: GenerateLandingDraftInput["templateId"]
       return "Template Style 1 Achetée = 1 Offerte (ou Duo Variantes) : orienté choix de 2 teintes/variantes au meilleur prix pack.";
     case "coat":
       return "Template Style Éditorial Chic & Focus Détails 360° : mise en avant de la coupe, finitions, confort et style raffiné.";
+    case "petit-meche":
+      return "Template Style Beauté / Cheveux Haute Conversion : galerie défilante, sélecteur de teintes avec miniatures réelles, bouton flottant.";
+    case "sport":
+      return "Template Style Ensemble Sport Chic (Promo 1 pièce vs Pack Duo) : mise en avant confort, coupe moderne et choix des variantes.";
+    case "pyjama-hiver":
+      return "Template Style Pyjama Hiver 3 Pièces Rose & Or : mise en avant douceur, chaleur, pack complet et livraison rapide 58 wilayas.";
+    case "dahab":
+      return "Template Style Luxe Or & Noir (Offre 2+1 ou Duo) : positionnement haut de gamme, teintes en gros plan, preuve sociale forte.";
+    case "jupe":
+      return "Template Style Rose & Violet Moderne + Bouton Flottant : visuel fort, galerie swipeable, tailles S à XXL, formulaire COD ultra fluide.";
+  }
+}
+
+function templateVisualStyle(templateId: GenerateLandingDraftInput["templateId"]): string {
+  switch (templateId) {
+    case "jupe":
+      return "vibrant pink and deep purple luxury fashion studio backdrop (#fbeefa / #e0187f / #5a1a7a accents) with crisp editorial rim lighting";
+    case "dahab":
+      return "luxury obsidian black and warm gold (#16120e / #d4af37) high-contrast studio pedestal with dramatic golden highlights";
+    case "abaya":
+      return "royal emerald green and warm gold (#0d6b4b / #d4af37) luxury boutique editorial backdrop";
+    case "pyjama-hiver":
+    case "pyjama":
+      return "soft pastel blush pink and cream (#fff0f6 / #e0145f) cozy luxury bedroom-studio aesthetic";
+    case "sport":
+      return "modern clean slate and rose-gold athletic fashion studio backdrop with dynamic soft shadows";
+    case "coat":
+      return "soft lilac and warm ivory (#f6f2fb / #6b21a8) Parisian fashion lookbook studio backdrop";
+    case "petit-meche":
+    case "extensions":
+      return "warm champagne and rose-gold beauty salon editorial studio backdrop";
+    case "badil":
+      return "clean luminous pearl-white and rose-pink beauty skincare studio podium";
+    case "doudoune":
+    default:
+      return "clean luxury pastel-and-gold e-commerce studio pedestal with soft warm rim lighting";
+  }
+}
+
+async function generateEditedImage(
+  ai: GoogleGenAI,
+  base64: string,
+  mimeType: string,
+  prompt: string,
+): Promise<{ dataUrl: string | null; error: string }> {
+  try {
+    const imgInteraction = await ai.interactions.create({
+      model: IMAGE_EDIT_MODEL,
+      store: false,
+      response_modalities: ["image"],
+      input: [
+        { type: "text", text: prompt },
+        { type: "image", data: base64, mime_type: mimeType },
+      ],
+    });
+    const outImg = imgInteraction.output_image;
+    if (outImg?.data) {
+      const outMime = outImg.mime_type || "image/png";
+      return { dataUrl: `data:${outMime};base64,${outImg.data}`, error: "" };
+    }
+    return { dataUrl: null, error: "Réponse image vide" };
+  } catch (err) {
+    return { dataUrl: null, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -358,33 +426,81 @@ export async function generateLandingDraft(input: GenerateLandingDraftInput) {
     .slice(0, 6)
     .map(s => ({ label: s.label.trim(), hint: (s.hint || "").trim() || undefined }));
 
+  const originalDataUrl = `data:${mimeType};base64,${base64}`;
+  let heroImage = originalDataUrl;
+  const variantImages: Array<{ name: string; hex: string; image: string }> = cleanSwatches.map(sw => ({
+    name: sw.name,
+    hex: sw.hex,
+    image: originalDataUrl,
+  }));
+  const detailImages: Array<{ image: string; captionAr: string }> = [];
   const generatedImages: string[] = [];
   let imageNotice = "";
 
   if (parsedInput.generateStudioImages) {
-    try {
-      const imgPrompt = `Create a luxury feminine e-commerce studio product hero banner photograph featuring this exact product cleanly centered on a soft editorial pastel-and-gold studio pedestal with subtle warm rim lighting. Keep the product identity, texture, pattern, and silhouette 100% faithful to the reference image. No watermarks, no random text.`;
-      const imgInteraction = await ai.interactions.create({
-        model: IMAGE_EDIT_MODEL,
-        store: false,
-        response_modalities: ["image"],
-        input: [
-          { type: "text", text: imgPrompt },
-          { type: "image", data: base64, mime_type: mimeType },
-        ],
-      });
-      const outImg = imgInteraction.output_image;
-      if (outImg?.data) {
-        const outMime = outImg.mime_type || "image/png";
-        generatedImages.push(`data:${outMime};base64,${outImg.data}`);
+    const styleDesc = templateVisualStyle(parsedInput.templateId);
+    const heroPrompt = `Transform this reference product photo into a high-converting luxury feminine e-commerce HERO banner photograph on a ${styleDesc}. Keep the exact product design, shape, texture, and identity 100% faithful to the reference image. Clean centered composition, no text, no watermarks.`;
+
+    const variantSwatchesToGen = cleanSwatches.slice(0, 4);
+    const detailPrompts = [
+      {
+        captionAr: "جودة عالية وتفاصيل دقيقة في التصميم",
+        prompt: `Create a close-up detail studio photograph of this exact product from the reference image, zooming in to highlight the fabric texture, stitching, material quality, and fine finishing on a soft clean studio background. Stay 100% faithful to the product. No text, no watermarks.`,
+      },
+      {
+        captionAr: "إطلالة أنيقة وعصرية تناسب كل المناسبات",
+        prompt: `Create a clean editorial lifestyle presentation photograph of this exact product from the reference image styled on a ${styleDesc} so shoppers can clearly see the full fit and aesthetic appeal. Keep the product 100% faithful to the reference. No text, no watermarks.`,
+      },
+    ];
+
+    const [heroRes, ...restRes] = await Promise.all([
+      generateEditedImage(ai, base64, mimeType, heroPrompt),
+      ...variantSwatchesToGen.map(sw =>
+        generateEditedImage(
+          ai,
+          base64,
+          mimeType,
+          `Keep this exact product (same cut, silhouette, material, and details as the reference image) and recolor/render it faithfully in the color "${sw.name}" (hex ${sw.hex}) on a clean soft pastel e-commerce studio background. No text, no watermarks.`,
+        )
+      ),
+      ...detailPrompts.map(dp => generateEditedImage(ai, base64, mimeType, dp.prompt)),
+    ]);
+
+    const errors: string[] = [];
+    if (heroRes.dataUrl) {
+      heroImage = heroRes.dataUrl;
+      generatedImages.push(heroRes.dataUrl);
+    } else if (heroRes.error) {
+      errors.push(heroRes.error);
+    }
+
+    const variantResults = restRes.slice(0, variantSwatchesToGen.length);
+    variantResults.forEach((res, idx) => {
+      if (res.dataUrl) {
+        variantImages[idx] = { ...variantImages[idx], image: res.dataUrl };
+        generatedImages.push(res.dataUrl);
+      } else if (res.error) {
+        errors.push(res.error);
       }
-    } catch (err) {
-      const errText = err instanceof Error ? err.message : String(err);
+    });
+
+    const detailResults = restRes.slice(variantSwatchesToGen.length);
+    detailResults.forEach((res, idx) => {
+      if (res.dataUrl) {
+        detailImages.push({ image: res.dataUrl, captionAr: detailPrompts[idx].captionAr });
+        generatedImages.push(res.dataUrl);
+      } else if (res.error) {
+        errors.push(res.error);
+      }
+    });
+
+    if (generatedImages.length === 0 && errors.length > 0) {
+      const errText = errors[0];
       if (errText.includes("429") || errText.toLowerCase().includes("free tier") || errText.toLowerCase().includes("rate limit")) {
         imageNotice =
-          "Génération d'images IA (Nano Banana 2.1) non disponible en Free Tier sans crédit $5 sur Google AI Studio. Ta photo d'origine a été intégrée automatiquement dans le template.";
+          "Quota d'images IA atteint ou limité sur Google AI Studio. Ta photo d'origine a été intégrée automatiquement dans le template.";
       } else {
-        imageNotice = `Visuels IA optionnels non générés (${errText.slice(0, 120)}). Photo d'origine conservée.`;
+        imageNotice = `Visuels IA non générés (${errText.slice(0, 120)}). Photo d'origine conservée.`;
       }
     }
   }
@@ -406,6 +522,9 @@ export async function generateLandingDraft(input: GenerateLandingDraftInput) {
     packPrice: finalPackPrice > 0 ? finalPackPrice : undefined,
     details: (resultData.details ?? []).map(d => d.trim()).filter(Boolean).slice(0, 6),
     colors: cleanSwatches.map(c => c.name),
+    heroImage,
+    variantImages,
+    detailImages,
     generatedImages,
     imageNotice,
     modelUsed,
@@ -421,6 +540,7 @@ export async function generateLandingDraft(input: GenerateLandingDraftInput) {
       sizes: cleanSizes,
       trustItems: (resultData.trustItems ?? []).slice(0, 3),
       reviews: (resultData.reviews ?? []).slice(0, 3),
+      detailImages,
       aiGeneratedAt: new Date().toISOString(),
       aiModel: modelUsed,
     },

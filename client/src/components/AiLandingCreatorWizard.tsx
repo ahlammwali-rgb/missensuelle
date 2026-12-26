@@ -25,6 +25,11 @@ import type {
 } from "@/lib/store-data";
 
 export type AiTemplateId =
+  | "jupe"
+  | "dahab"
+  | "sport"
+  | "pyjama-hiver"
+  | "petit-meche"
   | "pyjama"
   | "badil"
   | "abaya"
@@ -45,6 +50,61 @@ export type AiTemplateMeta = {
 };
 
 export const AI_WIZARD_TEMPLATES: AiTemplateMeta[] = [
+  {
+    id: "jupe",
+    title: "Rose & Violet · Bouton Flottant",
+    subtitle: "Style viral mobile avec galerie, tailles S-XXL & bouton coulant",
+    bestFor: "Jupes, Robes, Prêt-à-porter",
+    previewImage: "/images/jupe/hero-jupe.jpg",
+    accentColor: "#e0187f",
+    secondaryColor: "#5a1a7a",
+    bgGradient: "linear-gradient(135deg, #fbeefa 0%, #f3d5f8 100%)",
+    hasPackOffer: false,
+  },
+  {
+    id: "dahab",
+    title: "Luxe Or & Noir · Offre 2+1",
+    subtitle: "Design haut de gamme or & noir avec sélecteur de teintes",
+    bestFor: "Lentilles, Bijoux, Luxe",
+    previewImage: "/images/dahab/hero-dahab.jpg",
+    accentColor: "#d4af37",
+    secondaryColor: "#16120e",
+    bgGradient: "linear-gradient(135deg, #16120e 0%, #3d2f14 100%)",
+    hasPackOffer: true,
+  },
+  {
+    id: "sport",
+    title: "Sport Chic · Pack Duo",
+    subtitle: "Mise en avant variantes photo + offre Duo à prix réduit",
+    bestFor: "Ensembles Sport, Survêtements",
+    previewImage: "/images/sport/hero-sport.jpg",
+    accentColor: "#db2777",
+    secondaryColor: "#0f172a",
+    bgGradient: "linear-gradient(135deg, #fdf2f8 0%, #e2e8f0 100%)",
+    hasPackOffer: true,
+  },
+  {
+    id: "pyjama-hiver",
+    title: "Pyjama Hiver · Rose & Or",
+    subtitle: "Ambiance chaleureuse 3 pièces + cadeau + 58 wilayas",
+    bestFor: "Pyjamas Hiver, Homewear",
+    previewImage: "/images/pyjama-hiver/hero.jpg",
+    accentColor: "#d6196a",
+    secondaryColor: "#d4a73c",
+    bgGradient: "linear-gradient(135deg, #ffe6f0 0%, #ffc2d9 100%)",
+    hasPackOffer: false,
+  },
+  {
+    id: "petit-meche",
+    title: "Beauté Cheveux · Carousel",
+    subtitle: "Carousel des teintes avec miniatures réelles & bouton flottant",
+    bestFor: "Mèches, Cheveux, Beauté",
+    previewImage: "/images/petit-meche/01-petit-meche.jpg",
+    accentColor: "#b45309",
+    secondaryColor: "#111827",
+    bgGradient: "linear-gradient(135deg, #fffbeb 0%, #fde68a 100%)",
+    hasPackOffer: false,
+  },
   {
     id: "pyjama",
     title: "Rose & Or · Multi-couleurs",
@@ -146,6 +206,11 @@ const QUICK_IDEAS = [
 
 function toAiTemplateId(tpl?: LandingTemplateId): AiTemplateId {
   if (
+    tpl === "jupe" ||
+    tpl === "dahab" ||
+    tpl === "sport" ||
+    tpl === "pyjama-hiver" ||
+    tpl === "petit-meche" ||
     tpl === "pyjama" ||
     tpl === "badil" ||
     tpl === "abaya" ||
@@ -155,7 +220,7 @@ function toAiTemplateId(tpl?: LandingTemplateId): AiTemplateId {
   ) {
     return tpl;
   }
-  return "pyjama";
+  return "jupe";
 }
 
 function compressImageFile(file: File, maxDim = 1080, quality = 0.84): Promise<string> {
@@ -231,7 +296,7 @@ export function AiLandingCreatorWizard({
       ? String(initialProduct.packPrice)
       : ""
   );
-  const [generateStudioImages, setGenerateStudioImages] = useState(false);
+  const [generateStudioImages, setGenerateStudioImages] = useState(true);
   const [isCompressing, setIsCompressing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -310,9 +375,11 @@ export function AiLandingCreatorWizard({
         generateStudioImages,
       });
 
-      const primaryPhoto = draft.generatedImages?.[0] || photoDataUrl;
+      const primaryPhoto = draft.heroImage || draft.generatedImages?.[0] || photoDataUrl;
+      const detailUrls = (draft.detailImages ?? []).map(d => d.image).filter(Boolean);
+      const variantUrls = (draft.variantImages ?? []).map(v => v.image).filter(Boolean);
       const mergedGallery = Array.from(
-        new Set([photoDataUrl, ...(draft.generatedImages ?? [])].filter(Boolean))
+        new Set([primaryPhoto, ...variantUrls, ...detailUrls, photoDataUrl].filter(Boolean))
       );
 
       const rawSwatches = draft.landingConfig?.colorSwatches ?? [];
@@ -324,7 +391,7 @@ export function AiLandingCreatorWizard({
       const swatches = hasVariants ? rawSwatches : [];
       const builtVariants = swatches.map((sw, idx) => ({
         name: sw.name,
-        image: draft.generatedImages?.[idx] || photoDataUrl,
+        image: draft.variantImages?.[idx]?.image || draft.generatedImages?.[idx + 1] || primaryPhoto,
       }));
 
       const builtProduct: Product = {
@@ -1067,7 +1134,7 @@ export function AiLandingCreatorWizard({
                 checked={generateStudioImages}
                 onChange={e => setGenerateStudioImages(e.target.checked)}
               />
-              Générer un visuel studio IA (Nano Banana 2.1 — nécessite compte Google AI Studio facturé $5+)
+              Générer les visuels IA complets (Hero + Photos Variantes + Détails produit)
             </label>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
