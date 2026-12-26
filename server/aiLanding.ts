@@ -307,25 +307,52 @@ function templateVisualStyle(templateId: GenerateLandingDraftInput["templateId"]
 }
 
 async function generateEditedImage(
-  ai: GoogleGenAI,
+  apiKey: string,
   base64: string,
   mimeType: string,
   prompt: string,
-): Promise<{ dataUrl: string | null; error: string }> {
+): Promise<{ dataUrl: string | null; error: string; isQuotaError?: boolean }> {
   try {
-    const imgInteraction = await ai.interactions.create({
-      model: IMAGE_EDIT_MODEL,
-      store: false,
-      response_modalities: ["image"],
-      input: [
-        { type: "text", text: prompt },
-        { type: "image", data: base64, mime_type: mimeType },
-      ],
-    });
-    const outImg = imgInteraction.output_image;
-    if (outImg?.data) {
-      const outMime = outImg.mime_type || "image/png";
-      return { dataUrl: `data:${outMime};base64,${outImg.data}`, error: "" };
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_EDIT_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(25_000),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType, data: base64 } },
+              ],
+            },
+          ],
+          generationConfig: { responseModalities: ["IMAGE"] },
+        }),
+      },
+    );
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => "");
+      const isQuota = resp.status === 429 || /quota|rate limit|free tier/i.test(errBody);
+      return {
+        dataUrl: null,
+        error: `HTTP ${resp.status}: ${errBody.slice(0, 180)}`,
+        isQuotaError: isQuota,
+      };
+    }
+
+    const parsed = (await resp.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> };
+      }>;
+    };
+    const parts = parsed?.candidates?.[0]?.content?.parts ?? [];
+    const imgPart = parts.find(p => p.inlineData?.data);
+    if (imgPart?.inlineData?.data) {
+      const outMime = imgPart.inlineData.mimeType || "image/png";
+      return { dataUrl: `data:${outMime};base64,${imgPart.inlineData.data}`, error: "" };
     }
     return { dataUrl: null, error: "Réponse image vide" };
   } catch (err) {
@@ -453,20 +480,8 @@ export async function generateLandingDraft(input: GenerateLandingDraftInput) {
       },
     ];
 
-    const [heroRes, ...restRes] = await Promise.all([
-      generateEditedImage(ai, base64, mimeType, heroPrompt),
-      ...variantSwatchesToGen.map(sw =>
-        generateEditedImage(
-          ai,
-          base64,
-          mimeType,
-          `Keep this exact product (same cut, silhouette, material, and details as the reference image) and recolor/render it faithfully in the color "${sw.name}" (hex ${sw.hex}) on a clean soft pastel e-commerce studio background. No text, no watermarks.`,
-        )
-      ),
-      ...detailPrompts.map(dp => generateEditedImage(ai, base64, mimeType, dp.prompt)),
-    ]);
-
     const errors: string[] = [];
+    const heroRes = await generateEditedImage(apiKey, base64, mimeType, heroPrompt);
     if (heroRes.dataUrl) {
       heroImage = heroRes.dataUrl;
       generatedImages.push(heroRes.dataUrl);
@@ -474,31 +489,45 @@ export async function generateLandingDraft(input: GenerateLandingDraftInput) {
       errors.push(heroRes.error);
     }
 
-    const variantResults = restRes.slice(0, variantSwatchesToGen.length);
-    variantResults.forEach((res, idx) => {
-      if (res.dataUrl) {
-        variantImages[idx] = { ...variantImages[idx], image: res.dataUrl };
-        generatedImages.push(res.dataUrl);
-      } else if (res.error) {
-        errors.push(res.error);
-      }
-    });
+    if (!heroRes.isQuotaError) {
+      const restRes = await Promise.all([
+        ...variantSwatchesToGen.map(sw =>
+          generateEditedImage(
+            apiKey,
+            base64,
+            mimeType,
+            `Keep this exact product (same cut, silhouette, material, and details as the reference image) and recolor/render it faithfully in the color "${sw.name}" (hex ${sw.hex}) on a clean soft pastel e-commerce studio background. No text, no watermarks.`,
+          )
+        ),
+        ...detailPrompts.map(dp => generateEditedImage(apiKey, base64, mimeType, dp.prompt)),
+      ]);
 
-    const detailResults = restRes.slice(variantSwatchesToGen.length);
-    detailResults.forEach((res, idx) => {
-      if (res.dataUrl) {
-        detailImages.push({ image: res.dataUrl, captionAr: detailPrompts[idx].captionAr });
-        generatedImages.push(res.dataUrl);
-      } else if (res.error) {
-        errors.push(res.error);
-      }
-    });
+      const variantResults = restRes.slice(0, variantSwatchesToGen.length);
+      variantResults.forEach((res, idx) => {
+        if (res.dataUrl) {
+          variantImages[idx] = { ...variantImages[idx], image: res.dataUrl };
+          generatedImages.push(res.dataUrl);
+        } else if (res.error) {
+          errors.push(res.error);
+        }
+      });
+
+      const detailResults = restRes.slice(variantSwatchesToGen.length);
+      detailResults.forEach((res, idx) => {
+        if (res.dataUrl) {
+          detailImages.push({ image: res.dataUrl, captionAr: detailPrompts[idx].captionAr });
+          generatedImages.push(res.dataUrl);
+        } else if (res.error) {
+          errors.push(res.error);
+        }
+      });
+    }
 
     if (generatedImages.length === 0 && errors.length > 0) {
       const errText = errors[0];
-      if (errText.includes("429") || errText.toLowerCase().includes("free tier") || errText.toLowerCase().includes("rate limit")) {
+      if (errText.includes("429") || errText.toLowerCase().includes("free tier") || errText.toLowerCase().includes("rate limit") || errText.toLowerCase().includes("quota")) {
         imageNotice =
-          "Quota d'images IA atteint ou limité sur Google AI Studio. Ta photo d'origine a été intégrée automatiquement dans le template.";
+          "Quota d'images IA (gemini-2.5-flash-image) à 0 sur Google AI Studio Free Tier. Active la facturation sur aistudio.google.com pour générer les photos Hero/variantes/détails IA ; en attendant, ta photo d'origine est utilisée.";
       } else {
         imageNotice = `Visuels IA non générés (${errText.slice(0, 120)}). Photo d'origine conservée.`;
       }
