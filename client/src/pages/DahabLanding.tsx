@@ -129,7 +129,9 @@ export default function DahabLanding({ product }: { product?: Product }) {
   const shadeOptions = useMemo<DahabShadeVariant[]>(() => {
     const metaMap = new Map(DAHAB_SHADES.map(s => [s.value, s]));
     if (activeProduct?.variantImages && activeProduct.variantImages.length > 0) {
-      return activeProduct.variantImages.map(v => {
+      const activeVariants = activeProduct.variantImages.filter(v => !v.disabled);
+      if (activeVariants.length > 0) {
+        return activeVariants.map(v => {
         const match = metaMap.get(v.name);
         return {
           value: v.name,
@@ -139,6 +141,7 @@ export default function DahabLanding({ product }: { product?: Product }) {
           image: v.image || match?.image || heroImage,
         };
       });
+      }
     }
     return DAHAB_SHADES.map(s => ({ ...s }));
   }, [activeProduct?.variantImages, heroImage]);

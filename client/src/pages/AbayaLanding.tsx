@@ -49,8 +49,10 @@ export default function AbayaLanding({ product, quantity = 1 }: { product: Produ
         hex: sw.hex || (idx % 2 === 0 ? "#0d4b37" : "#111111"),
         thumb: product.variantImages?.[idx]?.image || product.gallery?.[idx] || product.image,
       }))
-    : product.variantImages && product.variantImages.length > 0 && !isBuiltIn
-      ? product.variantImages.map((v, idx) => ({
+    : product.variantImages && product.variantImages.filter(v => !v.disabled).length > 0 && !isBuiltIn
+      ? product.variantImages
+          .filter(v => !v.disabled)
+          .map((v, idx) => ({
           id: `c-${idx}`,
           label: v.name || `اللون ${idx + 1}`,
           storeValue: v.name || `اللون ${idx + 1}`,

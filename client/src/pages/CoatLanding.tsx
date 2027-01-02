@@ -29,8 +29,10 @@ export default function CoatLanding({ product, quantity = 1 }: { product: Produc
           hex: sw.hex || (idx % 2 === 0 ? "#111" : "#f4ecdf"),
           image: product.variantImages?.[idx]?.image || product.gallery?.[idx] || product.image,
         }))
-      : !isBuiltIn && product.variantImages && product.variantImages.length > 0
-        ? product.variantImages.map((v, idx) => ({
+      : !isBuiltIn && product.variantImages && product.variantImages.filter(v => !v.disabled).length > 0
+        ? product.variantImages
+            .filter(v => !v.disabled)
+            .map((v, idx) => ({
             id: v.name || `اللون ${idx + 1}`,
             label: v.name || `اللون ${idx + 1}`,
             hex: idx % 2 === 0 ? "#111" : "#f4ecdf",

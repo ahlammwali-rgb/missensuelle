@@ -50,11 +50,14 @@ export default function AiGeneratedLanding({ product }: { product: Product }) {
   const variantItems = useMemo(() => {
     const swatches = cfg?.colorSwatches ?? [];
     if (product.variantImages && product.variantImages.length > 0) {
-      return product.variantImages.map((vi, idx) => ({
-        name: vi.name,
-        image: vi.image || product.image,
-        hex: swatches[idx]?.hex || theme.accent,
-      }));
+      const activeVariants = product.variantImages.filter(vi => !vi.disabled);
+      if (activeVariants.length > 0) {
+        return activeVariants.map((vi, idx) => ({
+          name: vi.name,
+          image: vi.image || product.image,
+          hex: swatches[idx]?.hex || theme.accent,
+        }));
+      }
     }
     return (product.colors?.length ? product.colors : ["الأصلية"]).map((c, idx) => ({
       name: c,

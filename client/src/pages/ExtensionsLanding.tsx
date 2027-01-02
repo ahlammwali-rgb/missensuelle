@@ -123,8 +123,10 @@ export default function ExtensionsLanding({
 
   const variants: VariantDef[] = useMemo(() => {
     if (isCustomModel) {
-      if (passedProduct?.variantImages && passedProduct.variantImages.length > 0) {
-        return passedProduct.variantImages.map((v, idx) => ({
+      if (passedProduct?.variantImages && passedProduct.variantImages.filter(v => !v.disabled).length > 0) {
+        return passedProduct.variantImages
+          .filter(v => !v.disabled)
+          .map((v, idx) => ({
           name: normalizeExtensionShadeName(v.name),
           slideImg: v.image || passedProduct?.image || "",
           swatchImg: v.image || passedProduct?.image || "",

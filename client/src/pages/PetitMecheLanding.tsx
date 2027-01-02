@@ -11,7 +11,6 @@ import "./petit-meche-template.css";
 const PETIT_MECHE_VARIANTS: ReadonlyArray<{ value: string; hex: string; image: string }> = [
   { value: "أسود", hex: "#171516", image: "/images/petit-meche/variants/noir.jpg" },
   { value: "شاتين كلير", hex: "#945b35", image: "/images/petit-meche/variants/chatain-clair.jpg" },
-  { value: "بلوند ذهبي طبيعي", hex: "#d6a256", image: "/images/petit-meche/variants/blond-dore.jpg" },
   { value: "شاتين فونسي", hex: "#4a281a", image: "/images/petit-meche/variants/chatain-fonce.jpg" },
   { value: "بلوند بلاتين", hex: "#ebd7b5", image: "/images/petit-meche/variants/blond-platine.jpg" },
 ];
@@ -120,17 +119,20 @@ export default function PetitMecheLanding({ product }: { product?: Product }) {
   const productTitle = activeProduct?.name || "Petit Mèche";
 
   const colorOptions = useMemo(() => {
-    if (isBuiltIn) {
-      return PETIT_MECHE_VARIANTS.map(c => ({ value: c.value, hex: c.hex, image: c.image }));
-    }
     const hexMap = new Map(PETIT_MECHE_VARIANTS.map(c => [c.value, c.hex]));
     const imgMap = new Map(PETIT_MECHE_VARIANTS.map(c => [c.value, c.image]));
     if (activeProduct?.variantImages && activeProduct.variantImages.length > 0) {
-      return activeProduct.variantImages.map(v => ({
-        value: v.name,
-        hex: hexMap.get(v.name) ?? "#7d0c2a",
-        image: v.image || imgMap.get(v.name) || "",
-      }));
+      const activeVariants = activeProduct.variantImages.filter(v => !v.disabled);
+      if (activeVariants.length > 0) {
+        return activeVariants.map(v => ({
+          value: v.name,
+          hex: hexMap.get(v.name) ?? "#7d0c2a",
+          image: v.image || imgMap.get(v.name) || "",
+        }));
+      }
+    }
+    if (isBuiltIn) {
+      return PETIT_MECHE_VARIANTS.map(c => ({ value: c.value, hex: c.hex, image: c.image }));
     }
     if (cfg?.colorSwatches && cfg.colorSwatches.length > 0) {
       return cfg.colorSwatches.map(c => ({

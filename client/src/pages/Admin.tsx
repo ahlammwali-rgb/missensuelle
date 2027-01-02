@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Store, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
+import { Archive, BarChart3, Bell, ChevronDown, ChevronRight, ClipboardList, Copy, CreditCard, Crown, Download, ExternalLink, Eye, EyeOff, Facebook, FileSpreadsheet, Filter, History, ImagePlus, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, MoreHorizontal, Package, PackageCheck, Pencil, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Settings2, ShoppingBag, Smartphone, Sparkles, Store, Sun, Trash2, Truck, TrendingUp, Upload, UserCheck, Users, Wallet, X } from "lucide-react";
 import { Link } from "wouter";
 import { AdminAuthGate } from "@/components/AdminAuthGate";
 import { gcomeHref } from "@/lib/gcome-routing";
@@ -3448,15 +3448,17 @@ function ProductForm({
       .map((v, idx) => ({
         name: v.name.trim() || (v.image.trim() ? `اللون ${idx + 1}` : ""),
         image: v.image.trim(),
+        ...(v.disabled ? { disabled: true } : {}),
       }))
       .filter(v => v.name.length > 0 || v.image.length > 0);
 
     // Si l'utilisateur a ajouté des photos dans la galerie mais pas de variantes et que ce n'est pas un brouillon IA sans couleurs, associer automatiquement
-    const enrichedVariants =
+    const enrichedVariants: ProductVariantImage[] =
       cleanVariants.length > 0
         ? cleanVariants.map((v, idx) => ({
             name: v.name || `اللون ${idx + 1}`,
             image: v.image || mergedGallery[idx] || form.image || "",
+            ...(v.disabled ? { disabled: true } : {}),
           }))
         : form.landingConfig
           ? []
@@ -3465,9 +3467,12 @@ function ProductForm({
               image: img,
             }));
 
+    const activeVariants = enrichedVariants.filter(v => !v.disabled);
+
     const effectiveMainImage =
       form.image.trim() ||
       mergedGallery[0] ||
+      activeVariants.find(v => v.image)?.image ||
       enrichedVariants.find(v => v.image)?.image ||
       "/manus-storage/doudoune-bg.jpg";
 
@@ -3475,8 +3480,8 @@ function ProductForm({
       ? {
           ...form.landingConfig,
           colorSwatches:
-            enrichedVariants.length > 0
-              ? enrichedVariants.map((v, idx) => ({
+            activeVariants.length > 0
+              ? activeVariants.map((v, idx) => ({
                   name: v.name,
                   hex: form.landingConfig?.colorSwatches?.[idx]?.hex || "#e0145f",
                 }))
@@ -3502,12 +3507,12 @@ function ProductForm({
         .split("\n")
         .map(v => v.trim())
         .filter(Boolean),
-      colors: enrichedVariants.map(v => v.name),
+      colors: activeVariants.map(v => v.name),
       variantImages: enrichedVariants,
       gallery:
         mergedGallery.length > 0
           ? mergedGallery
-          : enrichedVariants.map(v => v.image).filter(Boolean),
+          : activeVariants.map(v => v.image).filter(Boolean),
     };
     onSave(product);
   };
@@ -3730,7 +3735,11 @@ function ProductForm({
 
         <div className="studio-variants-list">
           {variants.map((variant, index) => (
-            <div key={index} className="studio-variant-row">
+            <div
+              key={index}
+              className="studio-variant-row"
+              style={variant.disabled ? { opacity: 0.55 } : undefined}
+            >
               <div className="studio-variant-preview">
                 {variant.image ? (
                   <img src={variant.image} alt={variant.name} />
@@ -3769,6 +3778,20 @@ function ProductForm({
                   </label>
                 </div>
               </div>
+              <button
+                type="button"
+                className={`button ${variant.disabled ? "button-light" : "button-gradient"}`}
+                style={{ padding: "6px 10px", fontSize: "12px", minWidth: "96px", display: "inline-flex", alignItems: "center", gap: 5 }}
+                onClick={() =>
+                  setVariants(prev =>
+                    prev.map((v, i) => (i === index ? { ...v, disabled: !v.disabled } : v))
+                  )
+                }
+                title={variant.disabled ? "Réactiver cette variante sur la boutique" : "Désactiver cette variante sur la boutique"}
+              >
+                {variant.disabled ? <EyeOff size={14} /> : <Eye size={14} />}
+                {variant.disabled ? "Désactivée" : "Activée"}
+              </button>
               <button
                 type="button"
                 className="icon-button danger-icon"

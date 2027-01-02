@@ -499,12 +499,21 @@ function normalizeServerCatalogProducts(productsList: Record<string, unknown>[])
           );
         const hasLegacyGallery =
           Array.isArray(p.gallery) && p.gallery.includes("/images/petit-meche/02-petit-meche.jpg");
+        const hasRemovedBlondDore =
+          (Array.isArray(p.colors) && p.colors.includes("بلوند ذهبي طبيعي")) ||
+          (Array.isArray(p.variantImages) &&
+            p.variantImages.some(
+              v =>
+                v &&
+                typeof v === "object" &&
+                ((v as { name?: unknown }).name === "بلوند ذهبي طبيعي" ||
+                  String((v as { image?: unknown }).image || "").includes("/images/petit-meche/variants/blond-dore.jpg"))
+            ));
         if (!hasNewVariants || hasLegacyGallery) {
-          next.colors = ["أسود", "شاتين كلير", "بلوند ذهبي طبيعي", "شاتين فونسي", "بلوند بلاتين"];
+          next.colors = ["أسود", "شاتين كلير", "شاتين فونسي", "بلوند بلاتين"];
           next.variantImages = [
             { name: "أسود", image: "/images/petit-meche/variants/noir.jpg" },
             { name: "شاتين كلير", image: "/images/petit-meche/variants/chatain-clair.jpg" },
-            { name: "بلوند ذهبي طبيعي", image: "/images/petit-meche/variants/blond-dore.jpg" },
             { name: "شاتين فونسي", image: "/images/petit-meche/variants/chatain-fonce.jpg" },
             { name: "بلوند بلاتين", image: "/images/petit-meche/variants/blond-platine.jpg" },
           ];
@@ -516,6 +525,20 @@ function normalizeServerCatalogProducts(productsList: Record<string, unknown>[])
             "/images/petit-meche/05-petit-meche.jpg",
             "/images/petit-meche/06-petit-meche.jpg",
           ];
+          changed = true;
+        } else if (hasRemovedBlondDore) {
+          if (Array.isArray(p.colors)) {
+            next.colors = p.colors.filter(c => c !== "بلوند ذهبي طبيعي");
+          }
+          if (Array.isArray(p.variantImages)) {
+            next.variantImages = p.variantImages.filter(
+              v =>
+                !v ||
+                typeof v !== "object" ||
+                ((v as { name?: unknown }).name !== "بلوند ذهبي طبيعي" &&
+                  !String((v as { image?: unknown }).image || "").includes("/images/petit-meche/variants/blond-dore.jpg"))
+            );
+          }
           changed = true;
         }
       }

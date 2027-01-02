@@ -9,6 +9,7 @@ export type LandingTemplateId = "doudoune" | "extensions" | "abaya" | "coat" | "
 export type ProductVariantImage = {
   name: string;
   image: string;
+  disabled?: boolean;
 };
 
 export type ProductLandingConfig = {
@@ -443,18 +444,17 @@ export const products: Product[] = [
     oldPrice: 3500,
     landingTemplate: "petit-meche",
     badge: "عرض خاص",
-    description: "Extension Petit Mèche Miss Sensuelle effet naturel invisible, pose facile en quelques secondes en 5 nuances.",
+    description: "Extension Petit Mèche Miss Sensuelle effet naturel invisible, pose facile en quelques secondes en 4 nuances.",
     details: [
       "تمنحك كثافة وطولاً طبيعياً في ثوانٍ بدون أي ضرر للشعر",
-      "متوفرة بـ 5 ألوان جذابة: أسود، شاتين كلير، بلوند ذهبي طبيعي، شاتين فونسي، بلوند بلاتين",
+      "متوفرة بـ 4 ألوان جذابة: أسود، شاتين كلير، شاتين فونسي، بلوند بلاتين",
       "عرض خاص: 2500 DA فقط بدلاً من 3500 DA",
       "توصيل سريع 58 ولاية مع الدفع عند الاستلام",
     ],
-    colors: ["أسود", "شاتين كلير", "بلوند ذهبي طبيعي", "شاتين فونسي", "بلوند بلاتين"],
+    colors: ["أسود", "شاتين كلير", "شاتين فونسي", "بلوند بلاتين"],
     variantImages: [
       { name: "أسود", image: "/images/petit-meche/variants/noir.jpg" },
       { name: "شاتين كلير", image: "/images/petit-meche/variants/chatain-clair.jpg" },
-      { name: "بلوند ذهبي طبيعي", image: "/images/petit-meche/variants/blond-dore.jpg" },
       { name: "شاتين فونسي", image: "/images/petit-meche/variants/chatain-fonce.jpg" },
       { name: "بلوند بلاتين", image: "/images/petit-meche/variants/blond-platine.jpg" },
     ],
@@ -469,7 +469,7 @@ export const products: Product[] = [
     ],
     arName: "بيتي ميش",
     arCategoryLabel: "وصلات الشعر",
-    arDescription: "وصلات شعر Petit Mèche بمظهر طبيعي وتركيب سريع بـ 5 ألوان رائعة.",
+    arDescription: "وصلات شعر Petit Mèche بمظهر طبيعي وتركيب سريع بـ 4 ألوان رائعة.",
     accent: "#7d0c2a",
     stock: 50,
   },
@@ -748,14 +748,23 @@ export function getCatalogProducts(): Product[] {
         const hasNewVariants =
           Array.isArray(product.variantImages) &&
           product.variantImages.some(v => v.image?.includes("/images/petit-meche/variants/"));
-        if (canonicalPetitMeche && (!hasNewVariants || hasLegacyGallery)) {
+        const hasRemovedBlondDore =
+          (product.colors ?? []).includes("بلوند ذهبي طبيعي") ||
+          (product.variantImages ?? []).some(
+            v => v.name === "بلوند ذهبي طبيعي" || v.image?.includes("/images/petit-meche/variants/blond-dore.jpg")
+          );
+        if (canonicalPetitMeche && (!hasNewVariants || hasLegacyGallery || hasRemovedBlondDore)) {
           colorsChanged = true;
+          const filteredColors = (product.colors ?? []).filter(c => c !== "بلوند ذهبي طبيعي");
+          const filteredVariants = (product.variantImages ?? []).filter(
+            v => v.name !== "بلوند ذهبي طبيعي" && !v.image?.includes("/images/petit-meche/variants/blond-dore.jpg")
+          );
           return {
             ...product,
             details: canonicalPetitMeche.details,
-            colors: canonicalPetitMeche.colors,
-            variantImages: canonicalPetitMeche.variantImages,
-            gallery: canonicalPetitMeche.gallery,
+            colors: !hasNewVariants || hasLegacyGallery ? canonicalPetitMeche.colors : filteredColors,
+            variantImages: !hasNewVariants || hasLegacyGallery ? canonicalPetitMeche.variantImages : filteredVariants,
+            gallery: !hasNewVariants || hasLegacyGallery ? canonicalPetitMeche.gallery : product.gallery,
           };
         }
       }
@@ -816,10 +825,13 @@ export function getCatalogProducts(): Product[] {
 export function getProductVariantOptions(product: Product | undefined): ProductVariantImage[] {
   if (!product) return [{ name: "Noir", image: "" }];
   if (product.variantImages && product.variantImages.length > 0) {
-    return product.variantImages.map((v, idx) => ({
-      name: v.name || product.colors?.[idx] || `اللون ${idx + 1}`,
-      image: v.image || product.gallery?.[idx] || product.image || "",
-    }));
+    const active = product.variantImages.filter(v => !v.disabled);
+    if (active.length > 0) {
+      return active.map((v, idx) => ({
+        name: v.name || product.colors?.[idx] || `اللون ${idx + 1}`,
+        image: v.image || product.gallery?.[idx] || product.image || "",
+      }));
+    }
   }
   const isDoudoune = product.id === "p-008" || product.slug === "doudoune-hiver-luxe";
   if (isDoudoune) {

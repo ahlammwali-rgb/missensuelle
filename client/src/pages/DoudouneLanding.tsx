@@ -46,8 +46,8 @@ export default function DoudouneLanding({
           name: sw.name,
           image: product.variantImages?.[idx]?.image || product.gallery?.[idx] || product.image,
         }))
-      : product.variantImages && product.variantImages.length > 0
-        ? product.variantImages
+      : product.variantImages && product.variantImages.filter(v => !v.disabled).length > 0
+        ? product.variantImages.filter(v => !v.disabled)
         : product.colors && product.colors.length > 0
           ? product.colors.map((c, idx) => ({
               name: c,
